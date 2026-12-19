@@ -4,6 +4,11 @@ Notable changes to NetMap, newest first. One line per change, no commentary -
 each bullet stays on a single line, since `/api/changelog` parses this
 file with a simple line-based reader (see `app/main.py`).
 
+## 2.9.0 - 2026-12-19
+
+- UniFi source works with UniFi OS (consoles and the self-hosted UniFi OS Server, e.g. port 11443) as well as the standalone Network application: the kind is detected from the URL, UniFi OS signs in at `/api/auth/login` with its CSRF token and reads the Network API under `/proxy/network`. Existing standalone setups need no change.
+- A rejected UniFi sign-in that answers HTTP 400 (the standalone application's wrong-password reply) now also says to check the credentials.
+
 ## 2.8.0 - 2026-12-19
 
 - New Reports view in the sidebar: daily HTML reports listed by date, newest first, with a status dot and a one-line summary; click one to read it beside the list. Read-only.

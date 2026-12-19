@@ -1188,7 +1188,9 @@ are physically **connected**.
 
 **Create a read-only local admin** in the controller - Settings → Admins →
 Add, *Local Access Only*, role **Read Only**. Then add it under **Settings ›
-Sources › UniFi**: the controller URL (e.g. `https://10.0.0.2:8443`), that
+Sources › UniFi**: the controller URL (e.g. `https://10.0.0.2:8443` for the
+standalone Network application, or `https://10.0.0.2:11443` /
+`https://<console>` for UniFi OS), that
 user and password, and the site; untick certificate verification for the
 controller's own certificate.
 
@@ -1197,10 +1199,15 @@ Pi-hole have none, so there the guarantee is only that the module issues no
 writes - a promise in code. UniFi has roles, so the restriction lives in the
 controller and holds even if the code were wrong. Use it.
 
-Authentication is a cookie session, so this module makes one POST to
-`/api/login` and GETs for everything else. Self-hosted Network Application
-(tested against 10.6.101) uses `/api/...`; a UniFi OS console would need
-`/proxy/network/api/...` and is not handled.
+Authentication is a cookie session, so this module makes one POST to log in
+and GETs for everything else. Which kind of controller is behind the URL is
+detected (a GET to `/api/auth/login` is a 404 only on the standalone
+application): the standalone Network application (tested against 10.6.101)
+signs in at `/api/login` and serves `/api/...`; UniFi OS - a console or the
+self-hosted UniFi OS Server - signs in at `/api/auth/login`, returns a CSRF
+token that is sent back on every request, and serves the same API under
+`/proxy/network/api/...`. On UniFi OS, create the user under the console's
+Admins & Users with the Network application's **View Only** role.
 
 ### What a scan reports
 

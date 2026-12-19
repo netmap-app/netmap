@@ -15,8 +15,16 @@ Two endpoints, both GET:
   /api/s/<site>/stat/device   the adopted hardware, with its uplink
   /api/s/<site>/stat/sta      the connected clients, wired and wireless
 
-Authentication is a cookie session (POST /api/login), so this module makes one
-POST to log in and nothing else. Unlike OPNsense and Pi-hole, though, UniFi has
+Two kinds of controller answer those paths. The standalone Network
+application (port 8443) logs in with POST /api/login and serves the paths as
+they are. UniFi OS - a console, or the self-hosted UniFi OS Server (port
+11443) - logs in with POST /api/auth/login, hands back a CSRF token beside the
+session cookie, and serves the Network application under /proxy/network. Which
+one is behind the URL is asked, not configured: GET /api/auth/login is a 404 on
+the standalone application and anything else on UniFi OS.
+
+Authentication is a cookie session, so this module makes one POST to log in
+and nothing else. Unlike OPNsense and Pi-hole, though, UniFi has
 real roles: point this at a **local read-only admin** and the restriction lives
 in the controller rather than in this file's good behaviour.
 """
@@ -32,8 +40,8 @@ from . import _http, fields
 PORT_RE = re.compile(r"port\s+(\d+)", re.I)
 
 FIELDS = [
-    {"key": "url", "label": "Controller URL", "type": "text", "required": True,
-     "wide": True, "placeholder": "https://10.0.0.2:8443", "binds": True,
+    {"key": "url", "label": "Controller or UniFi OS URL", "type": "text", "required": True,
+     "wide": True, "placeholder": "https://10.0.0.2:8443 or https://10.0.0.2:11443", "binds": True,
      "env": "NETMAP_UNIFI_URL"},
     {"key": "user", "label": "Username", "type": "text", "required": True, "wide": True,
      "binds": True, "env": "NETMAP_UNIFI_USER"},
@@ -56,43 +64,80 @@ ROLES = ("layer2",)  # see dynamic.ROLES
 
 MAC_RE = re.compile(r"\b([0-9a-f]{2}(?::[0-9a-f]{2}){5})\b", re.I)
 
-# The session is an opener holding the controller's cookie, kept in the
-# instance's own state (cfg["_state"]["opener"]); Settings drops it on any
-# change, so the next request logs in with what was just saved.
+# The session (an opener holding the controller's cookie, the path prefix and,
+# on UniFi OS, the CSRF token) is kept in the instance's own state
+# (cfg["_state"]["session"]); Settings drops it on any change, so the next
+# request logs in, and detects the controller kind, with what was just saved.
 
 
 def configured(cfg: dict) -> bool:
     return bool(cfg.get("url") and cfg.get("user") and cfg.get("password"))
 
 
-def _login(cfg: dict) -> urllib.request.OpenerDirector:
-    """The one POST in this module. Returns an opener holding the session."""
+def _opener(cfg: dict) -> tuple[urllib.request.OpenerDirector, http.cookiejar.CookieJar]:
     jar = http.cookiejar.CookieJar()
     op = urllib.request.build_opener(
         urllib.request.HTTPCookieProcessor(jar), _http.NoRedirect(),
         urllib.request.HTTPSHandler(context=fields.tls(cfg)))
+    return op, jar
+
+
+def _is_unifi_os(cfg: dict, op: urllib.request.OpenerDirector) -> bool:
+    """UniFi OS answers GET /api/auth/login (401, 405, 200...); the standalone
+    Network application has no such path and says 404. A GET, so nothing is
+    sent but the question."""
+    req = urllib.request.Request(cfg["url"] + "/api/auth/login",
+                                 headers={"accept": "application/json"})
+    try:
+        with op.open(req, timeout=cfg["timeout"]) as r:
+            r.read()
+        return True
+    except urllib.error.HTTPError as exc:
+        return exc.code != 404
+    except urllib.error.URLError as exc:
+        # A redirect (refused by NoRedirect) is the standalone application
+        # sending an unknown path to its UI.
+        if "redirect" in str(exc.reason):
+            return False
+        raise
+
+
+def _login(cfg: dict) -> dict:
+    """The one POST in this module. Returns the session: an opener holding the
+    cookie, the path prefix, and UniFi OS's CSRF token."""
+    op, jar = _opener(cfg)
+    unifi_os = _is_unifi_os(cfg, op)
     body = json.dumps({"username": cfg["user"], "password": cfg["password"]}).encode()
     req = urllib.request.Request(
-        cfg["url"] + "/api/login", data=body, method="POST",
+        cfg["url"] + ("/api/auth/login" if unifi_os else "/api/login"), data=body, method="POST",
         headers={"content-type": "application/json", "accept": "application/json"})
     with op.open(req, timeout=cfg["timeout"]) as r:
         r.read()
+        csrf = r.headers.get("x-csrf-token") or ""
     if not len(jar):
         raise RuntimeError("UniFi accepted the login but set no session cookie")
-    return op
+    return {"opener": op, "prefix": "/proxy/network" if unifi_os else "",
+            "csrf": csrf, "unifi_os": unifi_os}
 
 
 def _get(cfg: dict, path: str, _retry: bool = True):
+    """GET a Network API path (/api/s/...), on either kind of controller."""
     state = cfg.setdefault("_state", {})
-    if state.get("opener") is None:
-        state["opener"] = _login(cfg)
-    req = urllib.request.Request(cfg["url"] + path, headers={"accept": "application/json"})
+    if state.get("session") is None:
+        state["session"] = _login(cfg)
+    ses = state["session"]
+    headers = {"accept": "application/json"}
+    if ses["csrf"]:
+        headers["x-csrf-token"] = ses["csrf"]
+    req = urllib.request.Request(cfg["url"] + ses["prefix"] + path, headers=headers)
     try:
-        with state["opener"].open(req, timeout=cfg["timeout"]) as r:
+        with ses["opener"].open(req, timeout=cfg["timeout"]) as r:
+            # UniFi OS rotates the token now and then and says so here.
+            ses["csrf"] = r.headers.get("x-updated-csrf-token") or ses["csrf"]
             return json.loads(r.read())
     except urllib.error.HTTPError as exc:
         if exc.code in (401, 403) and _retry:
-            state["opener"] = None
+            state["session"] = None
             return _get(cfg, path, _retry=False)
         raise
 
@@ -103,7 +148,7 @@ def test(cfg: dict) -> dict:
         return {"ok": True, "error": None}
     except urllib.error.HTTPError as exc:
         return {"ok": False, "error": f"UniFi answered HTTP {exc.code}"
-                + (" - check the credentials" if exc.code in (401, 403) else "")}
+                + (" - check the credentials" if exc.code in (400, 401, 403) else "")}
     except Exception as exc:
         return {"ok": False, "error": f"cannot reach UniFi at {cfg['url']}: {exc}"}
 
@@ -225,7 +270,7 @@ def scan(cfg: dict) -> dict:
     except urllib.error.HTTPError as exc:
         out["error"] = (f"UniFi answered HTTP {exc.code}"
                         + (" - check the credentials; a read-only local admin is "
-                           "enough for this source" if exc.code in (401, 403) else ""))
+                           "enough for this source" if exc.code in (400, 401, 403) else ""))
         return out
     except Exception as exc:
         out["error"] = f"cannot reach UniFi at {cfg['url']}: {exc}"
