@@ -264,6 +264,17 @@ CREATE TABLE IF NOT EXISTS notify_channels (
     created_at TEXT    NOT NULL,
     updated_at TEXT    NOT NULL
 );
+-- Daily reports another program uploads (app/reports.py). One per date; the
+-- HTML is shown sandboxed, never inside NetMap's own page.
+CREATE TABLE IF NOT EXISTS reports (
+    day         TEXT PRIMARY KEY,
+    title       TEXT NOT NULL DEFAULT '',
+    status      TEXT NOT NULL DEFAULT '',
+    summary     TEXT NOT NULL DEFAULT '',
+    html        TEXT NOT NULL,
+    received_at TEXT NOT NULL,
+    actor       TEXT NOT NULL DEFAULT ''
+);
 CREATE INDEX IF NOT EXISTS idx_entries_cat ON entries(category);
 CREATE INDEX IF NOT EXISTS idx_sight_entry ON sightings(entry_id);
 CREATE INDEX IF NOT EXISTS idx_sight_fact  ON sightings(fact);

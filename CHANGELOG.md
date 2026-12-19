@@ -4,6 +4,12 @@ Notable changes to NetMap, newest first. One line per change, no commentary -
 each bullet stays on a single line, since `/api/changelog` parses this
 file with a simple line-based reader (see `app/main.py`).
 
+## 2.8.0 - 2026-12-19
+
+- New Reports view in the sidebar: daily HTML reports listed by date, newest first, with a status dot and a one-line summary; click one to read it beside the list. Read-only.
+- API: `POST /api/reports` uploads a report (`date`, `html`, optional `title`, `status` ok/warn/crit, `summary`) with the API token only; the same date replaces the earlier upload. `GET /api/reports` lists them, `/api/reports/<date>/html` serves one sandboxed (no script, nothing fetched).
+- Reports older than `NETMAP_REPORTS_KEEP_DAYS` (default 60) are deleted at the next upload.
+
 ## 2.7.0 - 2026-10-21
 
 - An entry counts as down only after a number of failed health checks in a row, 2 by default, so a single blip neither shows "down" on the Overview nor sends a notification. Coming back up stays immediate on the first good answer. Set it under Settings › Sources ("Count an entry as down after", 1-10); 1 restores the old behaviour of acting on the first failure.

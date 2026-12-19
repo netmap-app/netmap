@@ -22,13 +22,13 @@ from mcp.server.fastmcp import FastMCP
 from mcp.server.transport_security import TransportSecuritySettings
 
 from . import conflicts, db, deepscan, discovery, explain as explain_mod, icons as icons_mod, links, overview as overview_mod, status
-from . import accounts, crypto, metrics, newdevices, notify, stale, uptime, watch, web_security
+from . import accounts, crypto, metrics, newdevices, notify, reports, stale, uptime, watch, web_security
 from .sources import dynamic
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 STATIC = os.path.join(HERE, "static")
 CHANGELOG_PATH = os.path.join(os.path.dirname(HERE), "CHANGELOG.md")
-VERSION = "2.7.0"
+VERSION = "2.8.0"
 STARTED = time.time()
 notify.VERSION = VERSION
 
@@ -1549,6 +1549,47 @@ def api_import(request: Request, payload: dict = Body(...),
 @app.get("/api/audit")
 def api_audit(limit: int = 100, logins: bool = False):
     return db.audit(limit, include_logins=logins)
+
+
+# ---- daily reports (app/reports.py) ----------------------------------------
+# Read-only in the UI. Only a program holding NETMAP_API_TOKEN uploads one:
+# a signed-in browser cannot, so a page on another site that rides the
+# session cookie has nothing to post to.
+@app.get("/api/reports")
+def api_reports():
+    return {"keep_days": reports.keep_days(), "reports": reports.list_all()}
+
+
+@app.post("/api/reports", status_code=201)
+def api_report_upload(request: Request, payload: dict = Body(...)):
+    if getattr(request.state, "auth", None) not in ("token", "off"):
+        raise HTTPException(403, "reports are uploaded with the API token "
+                                 "(Authorization: Bearer <NETMAP_API_TOKEN>)")
+    try:
+        return reports.save(payload, actor(request))
+    except ValueError as exc:
+        raise HTTPException(400, str(exc))
+
+
+@app.get("/api/reports/{day}")
+def api_report_meta(day: str):
+    r = reports.get_meta(day)
+    if not r:
+        raise HTTPException(404, "no report for that date")
+    return r
+
+
+@app.get("/api/reports/{day}/html")
+def api_report_html(day: str):
+    html = reports.get_html(day)
+    if html is None:
+        raise HTTPException(404, "no report for that date")
+    # Its own headers, so SecurityHeaders adds none of the page's: sandboxed,
+    # and framable by NetMap itself only.
+    return HTMLResponse(html, headers={
+        "Content-Security-Policy": reports.VIEW_CSP,
+        "X-Frame-Options": "SAMEORIGIN",
+        "Cache-Control": "no-store"})
 
 
 @app.get("/api/export.csv")

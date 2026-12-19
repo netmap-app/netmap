@@ -86,7 +86,7 @@ let editingId = null;
    kind is what it is. Same rows, three ways of looking at them. */
 const GROUPS = { category: "Uncategorised", host: "No host set", kind: "No kind set" };
 let groupBy = GROUPS[localStorage.getItem("netmap.groupby")] ? localStorage.getItem("netmap.groupby") : "category";
-const VIEWS = ["overview", "inventory", "network", "changes", "settings"];
+const VIEWS = ["overview", "inventory", "network", "changes", "reports", "settings"];
 // Always Overview on load - it is the one page that answers "is anything
 // wrong", which is the only question worth asking before you've looked at
 // anything else. Remembering the last tab meant a Network visit yesterday

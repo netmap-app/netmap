@@ -542,6 +542,7 @@ otherwise every restart would log sixty false changes.
 | `NETMAP_CF_ACCESS_AUD` | *(empty)* | the Access application's AUD tag |
 | `NETMAP_API_TOKEN` | *(empty)* | bearer token with full API access, for scripts |
 | `NETMAP_SECRET_KEY` | *(empty)* | Fernet key for stored source secrets. Set it and the key leaves the database: existing secrets are re-encrypted at start-up and the stored key deleted. Keep a copy - without it, stored secrets must be re-entered |
+| `NETMAP_REPORTS_KEEP_DAYS` | `60` | daily reports older than this many days are deleted at the next upload (9c) |
 | `NETMAP_SUMMARY_TOKEN` | *(empty)* | read-only bearer token for `GET /api/summary` only - dashboard widgets |
 | `NETMAP_METRICS_TOKEN` | *(empty)* | read-only bearer token for `GET /metrics` only - a Prometheus scraper (9b) |
 | `NETMAP_ADMIN_PASSWORD` | *(empty)* | starting password of the local login, first start only; empty = generated and logged |
@@ -717,6 +718,34 @@ scrape_configs:
 so any entry name is safe. Example rules: `netmap_entry_up{criticality="critical"} == 0`,
 `time() - netmap_source_last_success_timestamp_seconds > 2 * 86400`,
 `netmap_cert_expiry_timestamp_seconds - time() < 14 * 86400`.
+
+## 9c. Daily reports (optional)
+
+The Reports view lists HTML reports by date and opens one beside the list. A
+script elsewhere (a cron job, a homelab agent) renders the report and uploads
+it with the API token; the UI only reads. One report per date - uploading the
+same date again replaces it - and reports older than
+`NETMAP_REPORTS_KEEP_DAYS` (60) are deleted at the next upload.
+
+```bash
+curl -fsS -X POST https://netmap.example.org/api/reports \
+  -H "Authorization: Bearer $NETMAP_API_TOKEN" -H "Content-Type: application/json" \
+  --data @report.json
+```
+
+| Field | | |
+|---|---|---|
+| `date` | required | `YYYY-MM-DD`, the day the report is about |
+| `html` | required | the whole page, at most 2 MB |
+| `title` | optional | shown above the report |
+| `status` | optional | `ok`, `warn` or `crit` - the dot in the list |
+| `summary` | optional | one line under the date |
+
+Only the API token can upload: a signed-in browser gets 403. The report is
+someone else's HTML, so it is never put into NetMap's page: it is served from
+`/api/reports/<date>/html` with a sandboxing CSP (no script, no forms, nothing
+fetched; inline styles and `data:` images work) and shown in a sandboxed
+iframe. `GET /api/reports` lists them without bodies.
 
 ## 10. MCP endpoint
 

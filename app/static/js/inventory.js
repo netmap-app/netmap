@@ -216,8 +216,10 @@ function applyView() {
   $("#network").hidden = view !== "network";
   $("#netJump").hidden = view !== "network";
   $("#changes").hidden = view !== "changes";
+  $("#reports").hidden = view !== "reports";
   $("#settingsPage").hidden = view !== "settings";
   if (view === "changes" && shownView !== "changes") renderChanges().catch(() => {});
+  if (view === "reports" && shownView !== "reports") renderReports().catch(() => {});
   // Rebuilding this on every applyView made the poll repaint the whole tree
   // once a minute. Build it on entry; load() rebuilds it when data moves.
   if (view === "network" && shownView !== "network") renderNetwork().catch(() => {});
@@ -226,7 +228,7 @@ function applyView() {
   // The name alone. The subtitle under it explained the page to a reader who
   // has already chosen it from a list of four.
   const PT = { overview: "Overview", inventory: "Inventory",
-               network: "Network", changes: "Changes", settings: "Settings" };
+               network: "Network", changes: "Changes", reports: "Reports", settings: "Settings" };
   $("#ptName").textContent = PT[view] || "";
   document.querySelectorAll(".vtab,.rnav[data-view]").forEach(
     b => b.classList.toggle("on", b.dataset.view === view));

@@ -153,7 +153,7 @@ def test_phone_width_never_scrolls_sideways(page, server):
     server.api("POST", "/api/entries", {"name": "A rather long service name for a phone screen",
                                         "ip": "10.0.0.9", "url": "https://a-very-long-hostname.example.org"})
     page.set_viewport_size({"width": 375, "height": 812})
-    for view in ("overview", "inventory", "network"):
+    for view in ("overview", "inventory", "network", "reports"):
         page.evaluate(f'document.querySelector(\'#viewtabs [data-view="{view}"]\').click()')
         page.wait_for_timeout(300)
         width = page.evaluate("document.documentElement.scrollWidth")
@@ -169,7 +169,8 @@ def test_every_view_tab_and_dialog_opens(page, server):
     page.reload()
     page.wait_for_selector("#overview .verdict")
     for view, marker in (("inventory", "#listbody"), ("network", "#network .ovsec"),
-                         ("changes", "#changes"), ("overview", "#overview .verdict")):
+                         ("changes", "#changes"), ("reports", "#reports .ovsec"),
+                         ("overview", "#overview .verdict")):
         page.click(f'#railnav [data-view="{view}"]')
         expect(page.locator(marker).first).to_be_visible()
     for tab in ("about", "sources", "data", "profile"):
@@ -1680,3 +1681,34 @@ def test_page_name_shows_only_with_the_sidebar_collapsed(page, server):
     page.click("#railTog")
     page.wait_for_timeout(200)
     assert width() <= 1
+
+
+# ---- daily reports ---------------------------------------------------------------------------
+def test_reports_list_by_date_and_open_sandboxed(page, server):
+    from datetime import date, timedelta
+    today, yday = date.today().isoformat(), (date.today() - timedelta(days=1)).isoformat()
+    server.api("POST", "/api/reports", {"date": yday, "html": "<h1>Yesterday's report</h1>",
+                                         "status": "ok", "summary": "All clear"})
+    server.api("POST", "/api/reports", {"date": today, "title": "Homelab daily",
+                                         "html": "<h1>Today's report</h1><script>document.title='ran'</script>",
+                                         "status": "crit", "summary": "1 host down"})
+    page.click('#railnav [data-view="reports"]')
+    rows = page.locator("#reports .reprow")
+    expect(rows).to_have_count(2)
+    expect(rows.first).to_contain_text("1 host down")          # newest first, and opened
+    expect(page.locator("#reports .reprow .dot.down")).to_have_count(1)
+    frame = page.locator("#repFrame")
+    expect(frame).to_have_attribute("sandbox", "")
+    expect(page.frame_locator("#repFrame").locator("h1")).to_have_text("Today's report")
+    assert page.title() != "ran"
+    rows.nth(1).click()
+    expect(page.frame_locator("#repFrame").locator("h1")).to_have_text("Yesterday's report")
+    expect(page.locator("#reports .reprow.on")).to_contain_text("All clear")
+    page.set_viewport_size({"width": 375, "height": 812})
+    page.wait_for_timeout(300)
+    assert page.evaluate("document.documentElement.scrollWidth") <= 375
+
+
+def test_reports_empty_state(page):
+    page.click('#railnav [data-view="reports"]')
+    expect(page.locator("#reports .empty-hint")).to_contain_text("No reports yet")
