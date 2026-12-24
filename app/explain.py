@@ -130,6 +130,10 @@ def explain(entry_id: int, live: dict | None = None) -> dict | None:
     proxy = facts("proxy")
     pub = facts("hostname")
     naked = [s for s in pub if "no Access" in (s["value"] or "")]
+    # "Protected" only where the source said so - see overview.exposure().
+    part = [s for s in pub if "Access only on" in (s["value"] or "")]
+    unsure = [s for s in pub if ":" in s["fact"] and s not in naked and s not in part
+              and "Access enforced" not in (s["value"] or "")]
     if fwd or proxy or pub:
         bits = []
         if fwd:
@@ -148,10 +152,17 @@ def explain(entry_id: int, live: dict | None = None) -> dict | None:
             text += (" " + _fmt_list([s["fact"][9:] for s in naked])
                      + " has no Access application in front of it, so whatever "
                        "answers there answers the open internet.")
-        elif pub:
+        if part:
+            text += (" " + _fmt_list([s["fact"][9:] for s in part])
+                     + (" is" if len(part) == 1 else " are")
+                     + " behind Access on some paths only; the rest is open.")
+        if unsure:
+            text += (" Whether Access protects "
+                     + _fmt_list([s["fact"][9:] for s in unsure]) + " was not checked.")
+        if any(":" in s["fact"] for s in pub) and not (naked or part or unsure):
             text += " Every published name is behind Cloudflare Access."
         out.append({"key": "exposure", "title": "Reachable from outside",
-                    "text": text, "level": "warn" if (naked or fwd) else "ok"})
+                    "text": text, "level": "warn" if (naked or part or fwd) else "note" if unsure else "ok"})
     else:
         from .sources import by_role, dynamic
         seeing = [b for r in ("firewall", "proxy", "edge") for b in by_role(r)]

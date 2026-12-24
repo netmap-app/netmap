@@ -4,6 +4,10 @@ Notable changes to NetMap, newest first. One line per change, no commentary -
 each bullet stays on a single line, since `/api/changelog` parses this
 file with a simple line-based reader (see `app/main.py`).
 
+## 2.9.4 - 2026-12-24
+
+- Fixed: the Overview and an entry's explanation said "all behind Access" when the Cloudflare token could not read Access, or when Access protects only some paths of a hostname. Both now say what is known.
+
 ## 2.9.3 - 2026-12-24
 
 - Fixed: deleting an entry while a scan was running could leave the database locked, so that every later change failed until a restart. A failed write now always undoes itself.

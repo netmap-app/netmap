@@ -355,6 +355,8 @@ def scan(cfg: dict) -> dict:
         # ---- sightings: what Cloudflare currently says ---------------------
         val = f'via tunnel "{tun.get("name")}" \u2192 {svc}'
         ok_here = True
+        if not access_read:
+            val += "; Access not checked"
         if access_read:
             ok_here, paths = _covered(host, domains)
             val += ("; Access enforced" if ok_here else
@@ -372,7 +374,7 @@ def scan(cfg: dict) -> dict:
                 # The host really does answer all of them; one line saying so
                 # beats sixteen rows differing only in the name.
                 host_pub.setdefault(o["id"], []).append(
-                    host + ("" if access_read and ok_here else " (no Access)"))
+                    host + ("" if ok_here else " (no Access)"))
         for t in targets:
             seen.append({"entry_id": t["id"], "fact": f"hostname:{host}",
                          "value": val})

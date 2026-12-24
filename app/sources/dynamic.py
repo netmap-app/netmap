@@ -91,7 +91,7 @@ ROLES = {
               "sightings `proxy:<name>` = where a name is forwarded"),
     "edge": ("Public edge", "sightings `hostname:<name>` = published to the "
              "internet, value containing \"no Access\" when nothing is in "
-             "front; finding key `<prefix>:access:<name>` for that; optional "
+             "front, \"Access enforced\" when something is; finding key `<prefix>:access:<name>` for that; optional "
              "gateway(cfg, entries) -> the entry that is the edge's connector"),
     "leases": ("Leases & ARP", "record_presence rows {ip, mac, label}: who holds "
                "which address. A source whose whole job this is maps its data "

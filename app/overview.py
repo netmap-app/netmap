@@ -152,6 +152,11 @@ def exposure() -> dict:
     # here is what turned two open names into twenty-seven.
     published: set[str] = set()
     naked: dict[str, dict] = {}
+    # Protected only where a source says so: "Access enforced". Protected on
+    # some paths, or not checked at all (a token that cannot read Access), is
+    # neither open nor safe, and is said as what it is.
+    partial: set[str] = set()
+    guarded: set[str] = set()
     for r in rows:
         if not has_role(r["source"], "edge") or not r["fact"].startswith("hostname:"):
             # The bare `hostname` fact is the host rollup ("10 tunnel hostnames
@@ -159,6 +164,10 @@ def exposure() -> dict:
             continue
         host = r["fact"][9:]
         published.add(host)
+        if "Access enforced" in (r["value"] or ""):
+            guarded.add(host)
+        elif "Access only on" in (r["value"] or ""):
+            partial.add(host)
         if "no Access" in (r["value"] or "") and host not in naked:
             naked[host] = {"host": host, "entry_id": r["entry_id"],
                            "entry": names.get(r["entry_id"], ""), "source": r["source"]}
@@ -197,6 +206,8 @@ def exposure() -> dict:
 
     return {"published": sorted(published),
             "no_access": [naked[h] for h in sorted(naked, key=lambda h: (naked[h]["accepted"], h))],
+            "access_partial": sorted(partial - naked.keys()),
+            "access_unchecked": sorted(published - naked.keys() - partial - guarded),
             "wan_forwards": uniq}
 
 
@@ -493,6 +504,8 @@ def snapshot(status_cache: dict | None = None) -> dict:
         "exposure": {
             "published": len(exp["published"]),
             "no_access": exp["no_access"],
+            "access_partial": exp["access_partial"],
+            "access_unchecked": exp["access_unchecked"],
             "wan_forwards": exp["wan_forwards"],
         },
         "sightings": db.sighting_stats(),

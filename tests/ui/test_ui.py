@@ -1800,3 +1800,18 @@ def test_a_long_name_does_not_widen_the_network_page_on_a_phone(page, server):
     page.evaluate("view = 'network'; applyView()")
     expect(page.locator("#network .prow .lchip").first).to_be_visible()
     assert page.evaluate("document.documentElement.scrollWidth") <= 375
+
+
+def test_the_overview_does_not_claim_access_it_could_not_check(page, server):
+    base = {"published": 2, "no_access": [], "wan_forwards": [], "access_partial": [], "access_unchecked": []}
+    card = page.locator('[data-ovcard="exposure"]')
+    page.set_viewport_size({"width": 375, "height": 812})
+    _overview_with(page, server, exposure=base)
+    expect(card).to_contain_text("all behind Access")
+    page.unroute("**/api/overview")
+    _overview_with(page, server, exposure={**base, "access_partial": ["wiki.example.org"],
+                                           "access_unchecked": ["a-rather-long-name.example.org"]})
+    expect(card).not_to_contain_text("all behind Access")
+    expect(card).to_contain_text("only some paths of wiki.example.org")
+    expect(card).to_contain_text("Access not checked for 1")
+    assert page.evaluate("document.documentElement.scrollWidth") <= 375

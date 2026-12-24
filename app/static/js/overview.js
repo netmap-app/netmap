@@ -157,6 +157,7 @@ function exOpenCaption(naked) {
 function exposureHtml(x) {
   const naked = x.no_access || [];
   const fwd = x.wan_forwards || [];
+  const partial = x.access_partial || [], unchecked = x.access_unchecked || [];
   if (!x.published && !fwd.length)
     return `<div class="exline dimline">No source reports anything reachable
       from outside this network.</div>`;
@@ -172,7 +173,11 @@ function exposureHtml(x) {
           `<span class="lchip ${n.accepted ? "" : "bad "}mono"${n.entry_id ? ` data-card="${n.entry_id}"` : ""}${
             n.accepted ? ` title="${esc("Open on purpose" + (n.reason ? ": " + n.reason : ""))}"` : ""}>${esc(n.host)}</span>`).join("")}</div>
           ${exOpenCaption(naked)}`
-        : `<div class="excap">all behind Access</div>`}
+        : !(partial.length || unchecked.length) && x.published
+          ? `<div class="excap">all behind Access</div>` : ""}
+        ${partial.length ? `<div class="excap bad">Access covers only some paths of ${
+          partial.map(esc).join(", ")}</div>` : ""}
+        ${unchecked.length ? `<div class="excap">Access not checked for ${unchecked.length} - the source cannot say</div>` : ""}
       </div>
       <div class="excell">
         <div class="exnum"><b>${fwd.length}</b>
