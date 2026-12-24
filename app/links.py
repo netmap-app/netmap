@@ -240,7 +240,8 @@ def plan(rows: list[dict] | None = None) -> dict:
                 suppress.add((b["id"], a["id"]))
             add(a["id"], b["id"], "connects_to", note)
         for c in topo["clients"]:
-            if not c["wired"] or not c["sw_mac"]:
+            # `via_uplink`: seen through the switch's uplink, plugged in elsewhere.
+            if not c["wired"] or not c["sw_mac"] or c.get("via_uplink"):
                 continue
             a = (by_mac.get(c["mac"])
                  or (idx["ip"].get(c["ip"].lower(), [None])[0] if c["ip"] else None))

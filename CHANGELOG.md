@@ -4,6 +4,10 @@ Notable changes to NetMap, newest first. One line per change, no commentary -
 each bullet stays on a single line, since `/api/changelog` parses this
 file with a simple line-based reader (see `app/main.py`).
 
+## 2.9.1 - 2026-12-24
+
+- UniFi: a wired client the controller lists on a switch's uplink port, such as the router seen from a second switch, is no longer reported as "not recorded", and re-deriving links no longer draws a cable that does not exist.
+
 ## 2.9.0 - 2026-12-19
 
 - UniFi source works with UniFi OS (consoles and the self-hosted UniFi OS Server, e.g. port 11443) as well as the standalone Network application: the kind is detected from the URL, UniFi OS signs in at `/api/auth/login` with its CSRF token and reads the Network API under `/proxy/network`. Existing standalone setups need no change.
