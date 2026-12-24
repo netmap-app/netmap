@@ -236,6 +236,21 @@ def test_the_sweep_runs_hosts_side_by_side_within_both_limits(make_app, monkeypa
     assert 1 < peak["hosts"] <= 3
 
 
+def test_a_udp_port_is_not_judged_by_a_tcp_connect(make_app, monkeypatch):
+    make_app()
+    from app import db, sources
+    from app.sources import portscan
+    monkeypatch.setattr(portscan, "_probe", lambda ip, port, t: "open" if port in (8443, 53) else "closed")
+    db.create_entry({"name": "UniFi", "ip": "192.168.7.1",
+                     "ports": "8443, 3478/udp (STUN), 10003 UDP, 5514 (udp), 53/udp, 6789 (speed test)"})
+    sources.create_instance("ports", "", {})
+    r = sources.scan("ports")
+    # Only the TCP port is news; 53 answers over TCP too, and is accounted for.
+    assert [f["key"] for f in r["findings"]] == ["ports:closed:192.168.7.1:6789"]
+    assert {x["fact"]: x["value"] for x in db.all_sightings()} == {
+        "port:8443": "open", "port:53": "open", "port:6789": "closed"}
+
+
 def test_fingerprinting_can_be_switched_off(make_app, monkeypatch):
     make_app()
     from app import db, fingerprint, sources

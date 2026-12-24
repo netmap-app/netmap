@@ -109,6 +109,7 @@ def skip_categories(cfg: dict | None = None) -> set[str]:
 
 IP_RE = re.compile(r"^\d{1,3}(?:\.\d{1,3}){3}$")
 PORT_RE = re.compile(r"\b(\d{2,5})\b")
+UDP_RE = re.compile(r"(?i)\b\d{2,5}\s*[/(]?\s*udp\b")
 
 # Ports worth asking about on a homelab: management interfaces, databases,
 # file sharing, and the self-hosted things that turn up on these machines. Not
@@ -142,6 +143,12 @@ def configured(cfg: dict) -> bool:
 def _ports(text: str) -> set[int]:
     return {int(m.group(1)) for m in PORT_RE.finditer(text or "")
             if 0 < int(m.group(1)) < 65536}
+
+
+def _tcp_ports(text: str) -> set[int]:
+    """_ports() without those written as UDP ("3478/udp"). A TCP connect says
+    nothing about a UDP service: a healthy one refuses it."""
+    return _ports(UDP_RE.sub(" ", text or ""))
 
 
 def _probe(ip: str, port: int, timeout: float) -> str:
@@ -259,14 +266,17 @@ def scan(cfg: dict) -> dict:
         # they are never a claim that something answers here.
         declared: set[int] = set()
         claimed: set[int] = set()
+        ask: set[int] = set()
         for e in here:
             p = _ports(e.get("ports") or "")
+            tcp = _tcp_ports(e.get("ports") or "")
             declared |= p
+            ask |= tcp
             if e.get("kind") != "rule":
-                claimed |= p
+                claimed |= tcp
         hands_off = untouchable(cfg, ip)
         about[ip] = declared, claimed, hands_off
-        wanted[ip] = sorted((set(COMMON) | declared | extra) - hands_off)
+        wanted[ip] = sorted((set(COMMON) | ask | extra) - hands_off)
 
     for ip, state in _sweep_all(cfg, wanted).items():
         here = at[ip]
@@ -287,7 +297,7 @@ def scan(cfg: dict) -> dict:
         # may be slow, and the difference is not visible from a TCP connect.
         for port in sorted(claimed & (state.keys() - found - refused)):
             owners = [e for e in here if e.get("kind") != "rule"
-                      and port in _ports(e.get("ports") or "")]
+                      and port in _tcp_ports(e.get("ports") or "")]
             e = owners[0]
             findings.append({
                 "type": "port-filtered", "key": f"{P}:filtered:{ip}:{port}",
@@ -302,7 +312,7 @@ def scan(cfg: dict) -> dict:
 
         for port in sorted(claimed & refused):
             owners = [e for e in here if e.get("kind") != "rule"
-                      and port in _ports(e.get("ports") or "")]
+                      and port in _tcp_ports(e.get("ports") or "")]
             e = owners[0]
             findings.append({
                 "type": "port-closed", "key": f"{P}:closed:{ip}:{port}",
@@ -319,7 +329,10 @@ def scan(cfg: dict) -> dict:
         # use: a declared port belongs to whoever declared it, an undeclared
         # open one to the host.
         for e in here:
+            tcp = _tcp_ports(e.get("ports") or "")
             for port in _ports(e.get("ports") or ""):
+                if port not in tcp and port not in found:
+                    continue                 # UDP: not answering TCP means nothing
                 st = state.get(port) or ("not probed (Never probe)" if port in hands_off else None)
                 if st:
                     seen.append({"entry_id": e["id"], "fact": f"port:{port}",
