@@ -200,6 +200,33 @@ def _last_mac(port: dict) -> str:
     return found[0].replace("-", ":").lower() if found else ""
 
 
+def _via_uplink(devs: list[dict]):
+    """A test for wired clients a switch only sees *through its uplink*.
+
+    The controller names one switch and port per client, and now and then it
+    names a downstream switch's uplink port for a machine plugged in further
+    up - the router's MAC reaches every switch that way. That is where the
+    traffic arrives, not where the cable is. Two things give it away: the port
+    is the switch's own uplink, or the client is what another switch reports
+    as its direct uplink. A client that is this switch's own direct uplink is
+    really on that cable, so it is never dropped.
+    """
+    parent, ports = {}, {}
+    for d in devs:
+        mac, up = (d.get("mac") or "").lower(), d.get("uplink") or {}
+        parent[mac] = (up.get("uplink_mac") or "").lower()
+        ports[mac] = {p.get("port_idx") for p in (d.get("port_table") or [])
+                      if p.get("is_uplink")}
+    direct = set(parent.values()) - {""}
+
+    def via(c: dict) -> bool:
+        mac, sw = (c.get("mac") or "").lower(), (c.get("sw_mac") or "").lower()
+        if not c.get("is_wired") or not parent.get(sw) or parent[sw] == mac:
+            return False
+        return mac in direct or c.get("sw_port") in ports[sw]
+    return via
+
+
 def topology(cfg: dict) -> dict:
     """The physical graph, for `links.py` to derive `connects_to` edges from.
 
@@ -240,6 +267,7 @@ def topology(cfg: dict) -> dict:
                 if p.get("up") and _last_mac(p)
             ],
         })
+    via_uplink = _via_uplink(devs)
     for c in stas:
         out["clients"].append({
             "mac": (c.get("mac") or "").lower(),
@@ -248,6 +276,7 @@ def topology(cfg: dict) -> dict:
             "wired": bool(c.get("is_wired")),
             "sw_mac": (c.get("sw_mac") or "").lower(),
             "sw_port": c.get("sw_port"),
+            "via_uplink": via_uplink(c),
             "ap_mac": (c.get("ap_mac") or "").lower(),
             "essid": c.get("essid") or "",
             "signal": c.get("signal"),
@@ -390,6 +419,7 @@ def scan(cfg: dict) -> dict:
         })
 
     wired = [c for c in stas if c.get("is_wired")]
+    via_uplink = _via_uplink(devs)
 
     # The same question as link-missing, asked about clients rather than about
     # the controller's own gear. `link-missing` only walks UniFi devices, so a
@@ -398,7 +428,7 @@ def scan(cfg: dict) -> dict:
     # listed it under "Not placed" and said nothing about why.
     for c in wired:
         sw = (c.get("sw_mac") or "").lower()
-        if not sw:
+        if not sw or via_uplink(c):
             continue
         e = (by_mac.get((c.get("mac") or "").lower())
              or by_ip.get((c.get("ip") or "").strip().lower(), [None])[0])
@@ -475,7 +505,9 @@ def scan(cfg: dict) -> dict:
                                          [None])[0]
         if not e:
             continue
-        if c.get("is_wired"):
+        if via_uplink(c):
+            pass                    # where it is plugged in is not known
+        elif c.get("is_wired"):
             parent = dev_by_mac.get((c.get("sw_mac") or "").lower()) or {}
             where = (parent.get("name") or "switch").strip()
             port = c.get("sw_port")

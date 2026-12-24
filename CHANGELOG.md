@@ -4,7 +4,7 @@ Notable changes to NetMap, newest first. One line per change, no commentary -
 each bullet stays on a single line, since `/api/changelog` parses this
 file with a simple line-based reader (see `app/main.py`).
 
-## 2.9.2 - 2026-12-24
+## 2.9.3 - 2026-12-24
 
 - Fixed: deleting an entry while a scan was running could leave the database locked, so that every later change failed until a restart. A failed write now always undoes itself.
 - Fixed: a backup restored into a new NetMap could link entries to the wrong ones, because entry numbers differ between databases. Links and host names now follow the entry they belong to.
@@ -20,6 +20,10 @@ file with a simple line-based reader (see `app/main.py`).
 - Fixed: when a Proxmox node was offline or did not answer, its VMs and containers were reported as no longer existing, with a Delete button. They are left alone until every node can be read.
 - Fixed: a Cloudflare account with more than one page of Access applications could show protected hostnames as open. Every page is read now.
 - Fixed: a long entry name made the Network page scroll sideways on a phone.
+
+## 2.9.2 - 2026-12-24
+
+- UniFi: a wired client the controller lists on a switch's uplink port, such as the router seen from a second switch, is no longer reported as "not recorded", and re-deriving links no longer draws a cable that does not exist.
 
 ## 2.9.1 - 2026-12-24
 

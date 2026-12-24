@@ -14,6 +14,8 @@ DEVICES = [{"mac": "aa:bb:cc:00:00:01", "name": "Switch", "ip": "10.0.0.2", "mod
 
 class Controller(http.server.BaseHTTPRequestHandler):
     unifi_os = False
+    devices: list = DEVICES
+    clients: list = []
     seen: list = []
     csrf_seen: list = []
 
@@ -40,7 +42,7 @@ class Controller(http.server.BaseHTTPRequestHandler):
             if not self._authed():
                 return self._send(401)
             Controller.csrf_seen.append(self.headers.get("x-csrf-token"))
-            data = DEVICES if self.path.endswith("/device") else []
+            data = Controller.devices if self.path.endswith("/device") else Controller.clients
             return self._send(200, {"meta": {"rc": "ok"}, "data": data})
         return self._send(404)
 
@@ -68,6 +70,7 @@ def ctl(make_app):
     make_app()
     from app.sources import unifi
     Controller.seen, Controller.csrf_seen = [], []
+    Controller.devices, Controller.clients = DEVICES, []
     srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Controller)
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     yield unifi, f"http://127.0.0.1:{srv.server_address[1]}"
@@ -117,3 +120,39 @@ def test_an_expired_session_signs_in_again(ctl):
             h.cookiejar.clear()
     assert unifi.test(c) == {"ok": True, "error": None}
     assert [s for s in Controller.seen if s[0] == "POST"] == [("POST", "/api/auth/login")] * 2
+
+
+ROUTER, CORE, EDGE, NAS = (f"aa:bb:cc:00:00:{n}" for n in ("10", "11", "12", "13"))
+
+
+@pytest.mark.parametrize("flagged", [True, False], ids=["port-flagged", "port-not-flagged"])
+def test_a_router_seen_through_a_switch_uplink_is_not_plugged_in_there(ctl, monkeypatch, flagged):
+    """router - core switch - edge switch: the controller lists the router's
+    MAC on the edge switch's uplink port. No finding, and no edge."""
+    unifi, url = ctl
+    from app import db, links
+    Controller.unifi_os = False
+    base = {"model": "USW", "adopted": True, "state": 1}
+    Controller.devices = [
+        {**base, "mac": CORE, "name": "Core", "ip": "10.0.0.2",
+         "uplink": {"uplink_mac": ROUTER},
+         "port_table": [{"port_idx": 10, "up": True, "is_uplink": True}]},
+        {**base, "mac": EDGE, "name": "Edge", "ip": "10.0.0.3",
+         "uplink": {"uplink_mac": CORE, "uplink_remote_port": 8},
+         "port_table": [{"port_idx": 9, "up": True, "is_uplink": flagged}]}]
+    Controller.clients = [
+        {"mac": ROUTER, "is_wired": True, "sw_mac": EDGE, "sw_port": 9},
+        {"mac": NAS, "is_wired": True, "sw_mac": EDGE, "sw_port": 2}]
+    ids = {n: db.create_entry({"name": n, "mac": m, "kind": "hardware"})["id"]
+           for n, m in (("Router", ROUTER), ("Core", CORE), ("Edge", EDGE), ("NAS", NAS))}
+    c = cfg(url)
+    # The NAS is on an ordinary port, so it is still reported and still placed.
+    unplaced = [f["key"] for f in unifi.scan(c)["findings"] if f["type"] == "client-unplaced"]
+    assert unplaced == [f"unifi:client:{NAS}"]
+
+    class Bound:
+        mod, cfg = unifi, c
+    monkeypatch.setattr(links, "by_role", lambda role: [Bound] if role == "layer2" else [])
+    got = {(e["src"], e["dst"]) for e in links.plan()["edges"] if e["type"] == "connects_to"}
+    assert got == {(ids["Core"], ids["Router"]), (ids["Edge"], ids["Core"]),
+                   (ids["NAS"], ids["Edge"])}
