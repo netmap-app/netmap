@@ -207,6 +207,35 @@ def test_the_sweep_names_an_undeclared_port_and_drafts_an_entry(make_app, monkey
         w.close()
 
 
+def test_the_sweep_runs_hosts_side_by_side_within_both_limits(make_app, monkeypatch):
+    make_app()
+    from app import db, sources
+    from app.sources import portscan
+    ips = [f"192.168.7.{n}" for n in range(1, 7)]
+    lock, now, peak = threading.Lock(), dict.fromkeys(ips, 0), {"host": 0, "hosts": 0, "all": 0}
+
+    def probe(ip, port, t):
+        with lock:
+            now[ip] += 1
+            peak["host"] = max(peak["host"], now[ip])
+            peak["hosts"] = max(peak["hosts"], sum(1 for n in now.values() if n))
+            peak["all"] = max(peak["all"], sum(now.values()))
+        time.sleep(0.003)
+        with lock:
+            now[ip] -= 1
+        # Each host answers on its own port, so a mixed-up result shows.
+        return "open" if port == 9000 + int(ip.rsplit(".", 1)[1]) else "closed"
+    monkeypatch.setattr(portscan, "_probe", probe)
+    for ip in ips:
+        db.create_entry({"name": ip, "ip": ip, "ports": str(9000 + int(ip.rsplit(".", 1)[1]))})
+    sources.create_instance("ports", "", {"workers": 12, "per_host": 4})
+    r = sources.scan("ports")
+    assert r["error"] is None and r["findings"] == []
+    assert r["counts"]["addresses"] == 6 and r["counts"]["open"] == 6
+    assert peak["host"] <= 4 and peak["all"] <= 12
+    assert 1 < peak["hosts"] <= 3
+
+
 def test_fingerprinting_can_be_switched_off(make_app, monkeypatch):
     make_app()
     from app import db, fingerprint, sources

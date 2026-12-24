@@ -4,9 +4,13 @@ Notable changes to NetMap, newest first. One line per change, no commentary -
 each bullet stays on a single line, since `/api/changelog` parses this
 file with a simple line-based reader (see `app/main.py`).
 
-## 2.9.1 - 2026-12-24
+## 2.9.2 - 2026-12-24
 
 - UniFi: a wired client the controller lists on a switch's uplink port, such as the router seen from a second switch, is no longer reported as "not recorded", and re-deriving links no longer draws a cable that does not exist.
+
+## 2.9.1 - 2026-12-24
+
+- The Open ports scan sweeps several machines side by side instead of one after another, so machines that are off or drop packets no longer add up to minutes. "Max ports per host" still limits what each machine sees; "Concurrent workers" is now the total across all machines, 96 by default (8 machines at 12 ports each).
 
 ## 2.9.0 - 2026-12-19
 
