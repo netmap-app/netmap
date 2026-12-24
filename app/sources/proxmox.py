@@ -122,6 +122,7 @@ def scan(cfg: dict) -> dict:
     for n in nodes:
         node = n.get("node")
         if n.get("status") != "online":
+            out.setdefault("node_errors", []).append(f"{node}: offline")
             continue
         try:
             for v in _get(cfg, f"/nodes/{node}/qemu"):
@@ -135,6 +136,11 @@ def scan(cfg: dict) -> dict:
         except Exception as exc:
             # One node failing (rebooting, unreachable) never hides the rest.
             out.setdefault("node_errors", []).append(f"{node}: {exc}")
+
+    unread = out.get("node_errors") or []
+    if unread and len(unread) == len(nodes):
+        out["error"] = "no node could be read - " + "; ".join(unread)
+        return out
 
     entries = db.list_entries()
     by_vmid: dict[int, dict] = {}
@@ -191,7 +197,8 @@ def scan(cfg: dict) -> dict:
             })
 
     for vmid, e in by_vmid.items():
-        if vmid not in matched_vmids:
+        # What runs on a node that could not be read is unknown, not gone.
+        if vmid not in matched_vmids and not unread:
             findings.append({
                 "type": "gone", "key": f"{P}:gone:{vmid}",
                 "label": e["name"],

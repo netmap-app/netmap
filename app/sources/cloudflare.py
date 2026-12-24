@@ -81,11 +81,24 @@ def _get(cfg: dict, path: str):
 
 
 def _result(cfg: dict, path: str):
-    data = _get(cfg, path)
-    if not data.get("success", True):
-        msgs = "; ".join(str(e.get("message")) for e in (data.get("errors") or []))
-        raise RuntimeError(msgs or "Cloudflare returned success=false")
-    return data.get("result")
+    """The `result` of an answer - for a list, all of its pages. Cloudflare
+    pages its lists, and an Access application left on page two would read as
+    a hostname open to the internet."""
+    out, page = None, 1
+    while True:
+        data = _get(cfg, path if page == 1 else
+                    f"{path}{'&' if '?' in path else '?'}page={page}")
+        if not data.get("success", True):
+            msgs = "; ".join(str(e.get("message")) for e in (data.get("errors") or []))
+            raise RuntimeError(msgs or "Cloudflare returned success=false")
+        got = data.get("result")
+        if not isinstance(got, list):
+            return got if out is None else out
+        out = (out or []) + got
+        pages = (data.get("result_info") or {}).get("total_pages") or 1
+        if not got or page >= pages:
+            return out
+        page += 1
 
 
 def _origin(service: str) -> tuple[str, str]:

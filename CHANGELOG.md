@@ -17,6 +17,8 @@ file with a simple line-based reader (see `app/main.py`).
 - The entry form asks before Esc or a click beside it discards what you typed, and keeps a kind that is not in its list.
 - Fixed: while typing a search, a slow earlier answer could replace the newer one; the same for two cards opened quickly.
 - Fixed: the open-port scan tested ports written as UDP, such as `3478/udp`, over TCP and reported them as closed. They are left alone now.
+- Fixed: when a Proxmox node was offline or did not answer, its VMs and containers were reported as no longer existing, with a Delete button. They are left alone until every node can be read.
+- Fixed: a Cloudflare account with more than one page of Access applications could show protected hostnames as open. Every page is read now.
 - Fixed: a long entry name made the Network page scroll sideways on a phone.
 
 ## 2.9.1 - 2026-12-24

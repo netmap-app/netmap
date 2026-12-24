@@ -204,3 +204,29 @@ def test_deep_scan_skips_listed_ports(app_, monkeypatch):
     job = deepscan.status()
     assert 6789 not in touched and job["skipped"] == [6789] and job["total"] == 19
     assert "Not probed (Never probe): 6789" in deepscan.summarise(job)
+
+
+def test_a_proxmox_node_that_cannot_be_read_hides_nothing_as_gone(app_, monkeypatch):
+    db, sources = app_
+    from app.sources import proxmox as mod
+    db.create_entry({"name": "web", "kind": "vm", "host": "VM 101"})
+    nodes = [{"node": "a", "status": "online"}, {"node": "b", "status": "offline"}]
+    monkeypatch.setattr(mod, "_get", lambda cfg, path: nodes if path == "/nodes" else [])
+    _add(sources, "proxmox", url="https://pve:8006", token_id="a@pve!ro", token_secret="s")
+    r = sources.scan("proxmox")
+    assert r["findings"] == [] and r["error"] is None
+    nodes[0]["status"] = "offline"                 # none left to read: the source failed
+    assert "no node could be read" in sources.scan("proxmox")["error"]
+    for n in nodes:
+        n["status"] = "online"
+    assert [f["key"] for f in sources.scan("proxmox")["findings"]] == ["proxmox:gone:101"]
+
+
+def test_cloudflare_lists_are_read_to_the_last_page(monkeypatch):
+    from app.sources import cloudflare as mod
+    pages = {"/x?a=1": ["one"], "/x?a=1&page=2": ["two"]}
+    monkeypatch.setattr(mod, "_get", lambda cfg, path: {
+        "success": True, "result": pages[path], "result_info": {"total_pages": 2}})
+    assert mod._result({}, "/x?a=1") == ["one", "two"]
+    monkeypatch.setattr(mod, "_get", lambda cfg, path: {"success": True, "result": {"id": 1}})
+    assert mod._result({}, "/y") == {"id": 1}
