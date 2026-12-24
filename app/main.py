@@ -28,7 +28,7 @@ from .sources import dynamic
 HERE = os.path.dirname(os.path.abspath(__file__))
 STATIC = os.path.join(HERE, "static")
 CHANGELOG_PATH = os.path.join(os.path.dirname(HERE), "CHANGELOG.md")
-VERSION = "2.9.1"
+VERSION = "2.9.2"
 STARTED = time.time()
 notify.VERSION = VERSION
 
@@ -1532,9 +1532,10 @@ def api_import(request: Request, payload: dict = Body(...),
     # exist, then the audit rows - all of it lands, or none of it does.
     try:
         with db.transaction():
-            plan = db.import_entries(rows, mode=mode, dry_run=False, actor=who)
+            ids: dict = {}
+            plan = db.import_entries(rows, mode=mode, dry_run=False, actor=who, ids=ids)
             if edges or hmap:
-                plan["relations"] = db.import_relations(edges, hmap, actor=who)
+                plan["relations"] = db.import_relations(edges, hmap, actor=who, ids=ids)
     except ValueError as exc:
         raise HTTPException(400, str(exc))
     except Exception as exc:

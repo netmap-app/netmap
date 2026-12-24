@@ -61,7 +61,9 @@ $("#search").placeholder = "Search name, IP, port, tag…   "
 for (const m of ["editModal", "histModal", "palModal", "cardModal", "portModal", "changelogModal", "layoutModal"])
   $("#" + m).addEventListener("click", ev => {
     if (ev.target.id !== m) return;
-    if (m === "cardModal") closeCard(); else $("#" + m).hidden = true;
+    if (m === "cardModal") closeCard();
+    else if (m === "editModal") dismissEdit();
+    else $("#" + m).hidden = true;
   });
 // iOS Safari lets a drag that starts on the backdrop scroll the page behind
 // a fixed-position modal instead of the modal's own content, which is what
@@ -107,7 +109,12 @@ document.addEventListener("keydown", ev => {
     return;
   }
   if (ev.key === "Escape") {
-    palClose(); closeEdit(); $("#histModal").hidden = true;
+    // The form is on top of whatever opened it: Esc answers the form alone.
+    if (!$("#editModal").hidden && $("#palModal").hidden) {
+      if ($("#confirmModal").hidden) dismissEdit();
+      return;
+    }
+    palClose(); $("#histModal").hidden = true;
     closeCard();
     $("#portModal").hidden = true; $("#changelogModal").hidden = true;
     $("#layoutModal").hidden = true;

@@ -6,37 +6,77 @@
 /* ================= edit ================= */
 const FIELDS = ["name", "category", "host", "ip", "mac", "ports", "protocol", "url",
   "tags", "notes", "zone", "secret_ref", "healthcheck"];
-function openEdit(e) {
-  editingId = e ? e.id : null;
-  $("#editTitle").textContent = e ? "Edit entry" : "New entry";
-  for (const f of FIELDS) $("#f_" + f).value = e ? (f === "tags" ? (e.tags || []).join(", ") : e[f] || "") : "";
-  if (!e && filter.category) $("#f_category").value = filter.category;
-  $("#f_kind").value = e ? (e.kind || "") : "";
-  $("#f_criticality").value = e ? (e.criticality || "") : "";
-  $("#f_monitor").checked = e ? !!e.monitor : true;
-  $("#f_verified").checked = e ? !!e.verified : true;
-  $("#f_pinned").checked = e ? !!e.pinned : false;
-  $("#delBtn").style.visibility = e ? "visible" : "hidden";
-  $("#editModal").hidden = false;
-  $("#f_name").focus();
-}
-function closeEdit() { $("#editModal").hidden = true; editingId = null; }
+// What the form held when it opened, and whether a save is under way.
+let EDIT_BASE = null, SAVING = false;
 
-async function save() {
+function formBody() {
   const body = {};
   for (const f of FIELDS) body[f] = $("#f_" + f).value.trim();
-  if (!body.name) { toast("Name is required"); return; }
   body.tags = body.tags.split(",").map(s => s.trim()).filter(Boolean);
   body.kind = $("#f_kind").value;
   body.criticality = $("#f_criticality").value;
   body.monitor = $("#f_monitor").checked;
   body.verified = $("#f_verified").checked;
   body.pinned = $("#f_pinned").checked;
+  return body;
+}
+// Only what was changed in the form. The entry may have moved on since the
+// page loaded it - another tab, the API, Claude - and sending every field
+// back would quietly undo that.
+function formChanges() {
+  const now = formBody();
+  return Object.fromEntries(Object.entries(now).filter(([k, v]) =>
+    JSON.stringify(v) !== JSON.stringify(EDIT_BASE[k])));
+}
+
+function openEdit(e) {
+  editingId = e ? e.id : null;
+  $("#editTitle").textContent = e ? "Edit entry" : "New entry";
+  for (const f of FIELDS) $("#f_" + f).value = e ? (f === "tags" ? (e.tags || []).join(", ") : e[f] || "") : "";
+  if (!e && filter.category) $("#f_category").value = filter.category;
+  // A kind this list does not have (set through the API) is offered as it is,
+  // for this entry only.
+  const kind = $("#f_kind");
+  kind.querySelector("[data-extra]")?.remove();
+  kind.value = e ? (e.kind || "") : "";
+  if (e && e.kind && kind.value !== e.kind) {
+    const o = new Option(e.kind, e.kind);
+    o.dataset.extra = "";
+    kind.add(o);
+    kind.value = e.kind;
+  }
+  $("#f_criticality").value = e ? (e.criticality || "") : "";
+  $("#f_monitor").checked = e ? !!e.monitor : true;
+  $("#f_verified").checked = e ? !!e.verified : true;
+  $("#f_pinned").checked = e ? !!e.pinned : false;
+  $("#delBtn").style.visibility = e ? "visible" : "hidden";
+  EDIT_BASE = formBody();
+  $("#editModal").hidden = false;
+  $("#f_name").focus();
+}
+function closeEdit() { $("#editModal").hidden = true; editingId = null; }
+// Esc, or a click beside the form: easy to do by accident, so what was typed
+// is not thrown away without asking. Cancel is deliberate and does not ask.
+async function dismissEdit() {
+  if (SAVING) return;
+  if (Object.keys(formChanges()).length && !(await confirmDialog({
+    title: "Discard your changes?", body: "What you typed is not saved yet.",
+    ok: "Discard" }))) return;
+  closeEdit();
+}
+
+async function save() {
+  if (SAVING) return;           // a second click would add the entry twice
+  if (!$("#f_name").value.trim()) { toast("Name is required"); return; }
+  const body = editingId ? formChanges() : formBody();
+  if (!Object.keys(body).length) { closeEdit(); return; }
+  SAVING = true; $("#saveBtn").disabled = true;
   const opts = { headers: { "content-type": "application/json" }, body: JSON.stringify(body) };
   try {
     if (editingId) await api("/api/entries/" + editingId, { method: "PATCH", ...opts });
     else await api("/api/entries", { method: "POST", ...opts });
   } catch { return; }      // api() toasted why; the form stays open with the input
+  finally { SAVING = false; $("#saveBtn").disabled = false; }
   closeEdit(); toast("Saved"); await load();
 }
 

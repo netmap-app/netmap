@@ -12,6 +12,7 @@ DB_PATH = os.environ.get("NETMAP_DB", "/data/netmap.db")
 
 _local = threading.local()
 
+FLAGS = ("monitor", "verified", "pinned")
 FIELDS = [
     "category", "name", "host", "ip", "mac", "ports", "protocol",
     "url", "tags", "notes", "monitor", "verified", "pinned", "kind",
@@ -311,20 +312,24 @@ def record_sightings(source: str, rows: list[dict]) -> int:
     rows = [r for r in rows if r.get("entry_id") and r.get("fact")]
     ts = now()
     c = conn()
-    c.execute("DELETE FROM sightings WHERE source=?", (source,))
-    if rows:
+    with transaction():
+        c.execute("DELETE FROM sightings WHERE source=?", (source,))
+        # A scan takes seconds to minutes, and an entry can be deleted while it
+        # runs. Read after the DELETE, which holds the write lock: from here to
+        # the commit no entry can go.
+        alive = {r["id"] for r in c.execute("SELECT id FROM entries")}
+        rows = [r for r in rows if int(r["entry_id"]) in alive]
         c.executemany(
             "INSERT OR REPLACE INTO sightings "
             "(entry_id, fact, value, source, seen_at) VALUES (?,?,?,?,?)",
             [(int(r["entry_id"]), str(r["fact"]), str(r.get("value") or ""),
               source, ts) for r in rows])
-    # A source that says anything about an entry confirms it exists - except
-    # a port it found closed or unanswered, which says the opposite, and a
-    # planning tool's `intent`, which says only that it should.
-    confirm({int(r["entry_id"]) for r in rows if r["fact"] != "intent"
-             and not str(r.get("value") or "").startswith(("closed", "filtered", "not probed"))},
-            f"seen by {source}")
-    _commit()
+        # A source that says anything about an entry confirms it exists - except
+        # a port it found closed or unanswered, which says the opposite, and a
+        # planning tool's `intent`, which says only that it should.
+        confirm({int(r["entry_id"]) for r in rows if r["fact"] != "intent"
+                 and not str(r.get("value") or "").startswith(("closed", "filtered", "not probed"))},
+                f"seen by {source}")
     return len(rows)
 
 
@@ -377,42 +382,42 @@ def record_presence(source: str, rows: list[dict]) -> int:
     rows = [r for r in rows if (r.get("ip") or "").strip()]
     ts = now()
     c = conn()
-    c.execute("DELETE FROM presence WHERE source=?", (source,))
-    # Which sources have reported before, even if they saw nothing: the first
-    # report of each is the baseline of the device history.
-    reported = set(json.loads(get_setting("presence_reported") or "[]"))
-    first_time = source not in reported
-    if first_time:
-        set_setting("presence_reported", json.dumps(sorted(reported | {source})))
-    if rows:
-        c.executemany(
-            "INSERT OR REPLACE INTO presence (ip, source, label, mac, detail, seen_at) "
-            "VALUES (?,?,?,?,?,?)",
-            [(str(r["ip"]).strip(), source, str(r.get("label") or ""),
-              str(r.get("mac") or "").lower(), str(r.get("detail") or ""), ts)
-             for r in rows])
-        # An address a source sees confirms the machine that holds it: by
-        # MAC, or by address for hardware and VMs (not every service that
-        # shares a host's address - the host being up says nothing of them).
-        by_mac, by_ip = {}, {}
-        for e in list_entries():
-            for m in MAC_RE.findall(e.get("mac") or ""):
-                by_mac[m.replace("-", ":").lower()] = e["id"]
-            if e.get("kind") in ("hardware", "vm") and (e.get("ip") or "").strip():
-                by_ip.setdefault(e["ip"].strip(), e["id"])
-        confirm({by_mac.get(str(r.get("mac") or "").lower()) or by_ip.get(str(r["ip"]).strip())
-                 for r in rows} - {None}, f"address seen by {source}")
-        # First seen once, last seen every time - see presence_seen.
-        c.executemany(
-            "INSERT INTO presence_seen (key, mac, first_seen, last_seen, first_source, "
-            "last_source, last_ip, label, baseline) VALUES (?,?,?,?,?,?,?,?,?) "
-            "ON CONFLICT(key) DO UPDATE SET last_seen=excluded.last_seen, "
-            "last_source=excluded.last_source, last_ip=excluded.last_ip, "
-            "label=CASE WHEN excluded.label != '' THEN excluded.label ELSE label END",
-            [(_seen_key(r), str(r.get("mac") or "").lower(), ts, ts, source, source,
-              str(r["ip"]).strip(), str(r.get("label") or ""), 1 if first_time else 0)
-             for r in rows])
-    _commit()
+    with transaction():
+        c.execute("DELETE FROM presence WHERE source=?", (source,))
+        # Which sources have reported before, even if they saw nothing: the first
+        # report of each is the baseline of the device history.
+        reported = set(json.loads(get_setting("presence_reported") or "[]"))
+        first_time = source not in reported
+        if first_time:
+            set_setting("presence_reported", json.dumps(sorted(reported | {source})))
+        if rows:
+            c.executemany(
+                "INSERT OR REPLACE INTO presence (ip, source, label, mac, detail, seen_at) "
+                "VALUES (?,?,?,?,?,?)",
+                [(str(r["ip"]).strip(), source, str(r.get("label") or ""),
+                  str(r.get("mac") or "").lower(), str(r.get("detail") or ""), ts)
+                 for r in rows])
+            # An address a source sees confirms the machine that holds it: by
+            # MAC, or by address for hardware and VMs (not every service that
+            # shares a host's address - the host being up says nothing of them).
+            by_mac, by_ip = {}, {}
+            for e in list_entries():
+                for m in MAC_RE.findall(e.get("mac") or ""):
+                    by_mac[m.replace("-", ":").lower()] = e["id"]
+                if e.get("kind") in ("hardware", "vm") and (e.get("ip") or "").strip():
+                    by_ip.setdefault(e["ip"].strip(), e["id"])
+            confirm({by_mac.get(str(r.get("mac") or "").lower()) or by_ip.get(str(r["ip"]).strip())
+                     for r in rows} - {None}, f"address seen by {source}")
+            # First seen once, last seen every time - see presence_seen.
+            c.executemany(
+                "INSERT INTO presence_seen (key, mac, first_seen, last_seen, first_source, "
+                "last_source, last_ip, label, baseline) VALUES (?,?,?,?,?,?,?,?,?) "
+                "ON CONFLICT(key) DO UPDATE SET last_seen=excluded.last_seen, "
+                "last_source=excluded.last_source, last_ip=excluded.last_ip, "
+                "label=CASE WHEN excluded.label != '' THEN excluded.label ELSE label END",
+                [(_seen_key(r), str(r.get("mac") or "").lower(), ts, ts, source, source,
+                  str(r["ip"]).strip(), str(r.get("label") or ""), 1 if first_time else 0)
+                 for r in rows])
     return len(rows)
 
 
@@ -511,11 +516,40 @@ def _commit() -> None:
         conn().commit()
 
 
+class _Connection(sqlite3.Connection):
+    """A failed write leaves nothing open behind it.
+
+    Python starts a transaction before the first write statement and leaves it
+    open when a statement fails. The connection then keeps the write lock for
+    as long as its thread lives, and every other thread's write ends in
+    "database is locked". So a failure rolls back here, once, for every write -
+    except inside transaction(), which rolls back the whole block itself.
+    """
+
+    def _undo(self) -> None:
+        if getattr(_local, "depth", 0) == 0 and self.in_transaction:
+            self.rollback()
+
+    def execute(self, *a):
+        try:
+            return super().execute(*a)
+        except BaseException:
+            self._undo()
+            raise
+
+    def executemany(self, *a):
+        try:
+            return super().executemany(*a)
+        except BaseException:
+            self._undo()
+            raise
+
+
 def conn() -> sqlite3.Connection:
     c = getattr(_local, "conn", None)
     if c is None:
         os.makedirs(os.path.dirname(DB_PATH) or ".", exist_ok=True)
-        c = sqlite3.connect(DB_PATH, check_same_thread=False)
+        c = sqlite3.connect(DB_PATH, check_same_thread=False, factory=_Connection)
         c.row_factory = sqlite3.Row
         c.execute("PRAGMA journal_mode=WAL")
         c.execute("PRAGMA foreign_keys=ON")
@@ -657,7 +691,7 @@ def _norm(data: dict) -> dict:
         v = data[f]
         if f == "tags" and isinstance(v, list):
             v = ",".join(str(x).strip() for x in v if str(x).strip())
-        if f in ("monitor", "verified", "pinned"):
+        if f in FLAGS:
             v = 1 if v in (True, 1, "1", "true", "True", "yes") else 0
         if f == "mac":
             # Accept whatever the source spells it as - colons, hyphens, upper
@@ -684,9 +718,11 @@ def _norm(data: dict) -> dict:
             if v and v not in CRITICALITY:
                 raise ValueError(f"criticality must be one of {', '.join(CRITICALITY)} "
                                  f"(got {v[:30]!r})")
-        if f == "name" and v is not None and not str(v).strip():
+        if isinstance(v, (dict, list)):
+            raise ValueError(f"{f} must be text")
+        if f == "name" and (v is None or not str(v).strip()):
             raise ValueError("name cannot be empty")
-        out[f] = "" if v is None else v
+        out[f] = "" if v is None else v if f in FLAGS else str(v)
     return out
 
 
@@ -1101,9 +1137,9 @@ def attention_age(items: list[dict]) -> dict[str, str]:
 def record_observation(entry_id: int, up, latency_ms, target, detail: str = "") -> None:
     conn().execute(
         "INSERT INTO observations (entry_id, ts, up, latency_ms, target, detail) "
-        "VALUES (?,?,?,?,?,?)",
+        "SELECT ?,?,?,?,?,? WHERE EXISTS (SELECT 1 FROM entries WHERE id=?)",
         (entry_id, now(), None if up is None else (1 if up else 0), latency_ms, target,
-         detail or None))
+         detail or None, entry_id))
     _commit()
 
 
@@ -1172,22 +1208,40 @@ def _stored(entry: dict, field: str):
     v = entry.get(field)
     if field == "tags":
         return ",".join(v or [])
-    if field in ("monitor", "verified", "pinned"):
+    if field in FLAGS:
         return 1 if v else 0
     return "" if v is None else v
 
 
-def _resolve_ref(ref_id, ref_name, existing: dict, by_name: dict) -> int | None:
-    """Find an entry from an exported reference: id if it still means the same
-    thing, otherwise the name. Ids drift between databases; names usually don't."""
-    if isinstance(ref_id, int) and ref_id in existing:
+def _same_entry(raw: dict, entry: dict) -> bool:
+    """Is the entry that has this id here the one the file means? Ids are
+    reused between databases, so an id alone proves nothing: the name or the
+    creation time has to agree. A hand-written row with no creation time is
+    taken at its word."""
+    name = str(raw.get("name") or "").strip().lower()
+    return (name == entry["name"].strip().lower() or not raw.get("created_at")
+            or raw["created_at"] == entry.get("created_at"))
+
+
+def _resolve_ref(ref_id, ref_name, ids: dict, existing: dict, by_name: dict) -> int | None:
+    """Find an entry from an exported reference: through `ids`, where the
+    import put each entry of the file; else by id, if it still carries the
+    same name; else by name. None rather than a guess."""
+    if isinstance(ref_id, int) and ref_id in ids:
+        return ids[ref_id]
+    name = str(ref_name or "").strip().lower()
+    if isinstance(ref_id, int) and ref_id in existing and (
+            not name or existing[ref_id]["name"].strip().lower() == name):
         return ref_id
-    cands = by_name.get(str(ref_name or "").strip().lower(), [])
+    cands = by_name.get(name, [])
     return cands[0]["id"] if len(cands) == 1 else None
 
 
-def import_relations(edges: list, hmap: dict, actor: str = "web") -> dict:
-    """Restore edges and host mappings after the entries they point at exist."""
+def import_relations(edges: list, hmap: dict, actor: str = "web",
+                     ids: dict | None = None) -> dict:
+    """Restore edges and host mappings after the entries they point at exist.
+    `ids`: id in the file -> id here, as import_entries() filled it."""
+    ids = ids or {}
     existing = {e["id"]: e for e in list_entries()}
     by_name: dict[str, list[dict]] = {}
     for e in existing.values():
@@ -1195,8 +1249,8 @@ def import_relations(edges: list, hmap: dict, actor: str = "web") -> dict:
 
     linked = skipped = mapped = 0
     for ed in edges or []:
-        src = _resolve_ref(ed.get("src"), ed.get("src_name"), existing, by_name)
-        dst = _resolve_ref(ed.get("dst"), ed.get("dst_name"), existing, by_name)
+        src = _resolve_ref(ed.get("src"), ed.get("src_name"), ids, existing, by_name)
+        dst = _resolve_ref(ed.get("dst"), ed.get("dst_name"), ids, existing, by_name)
         if src is None or dst is None:
             skipped += 1
             continue
@@ -1207,7 +1261,7 @@ def import_relations(edges: list, hmap: dict, actor: str = "web") -> dict:
         except ValueError:
             skipped += 1
     for m in (hmap or {}).values():
-        target = _resolve_ref(m.get("entry_id"), m.get("name"), existing, by_name)
+        target = _resolve_ref(m.get("entry_id"), m.get("name"), ids, existing, by_name)
         if target is None:
             continue
         try:
@@ -1219,15 +1273,17 @@ def import_relations(edges: list, hmap: dict, actor: str = "web") -> dict:
 
 
 def import_entries(rows: list, mode: str = "merge", dry_run: bool = True,
-                   actor: str = "web") -> dict:
+                   actor: str = "web", ids: dict | None = None) -> dict:
     """Apply a JSON export back to the database.
 
-    Matching: by `id` when that id exists here, otherwise by name
-    (case-insensitive). A name that matches several existing entries is
-    ambiguous and is reported rather than guessed at.
+    Matching: by `id` when that id is the same entry here (_same_entry),
+    otherwise by name (case-insensitive). A name that matches several existing
+    entries is ambiguous and is reported rather than guessed at. `ids`, if
+    given, is filled with id in the file -> id here.
 
     mode "merge"   - create what is missing, update what differs, delete nothing.
-    mode "replace" - as merge, and delete entries the file does not contain.
+    mode "replace" - as merge, and delete entries the file does not contain. A row that
+                     cannot be applied still contains its entry: that one stays.
 
     With dry_run the database is untouched and the plan is returned, which is
     what the UI shows before you commit.
@@ -1242,37 +1298,46 @@ def import_entries(rows: list, mode: str = "merge", dry_run: bool = True,
     for e in existing.values():
         by_name.setdefault(e["name"].strip().lower(), []).append(e)
 
-    creates: list[dict] = []
+    creates: list[tuple[Any, dict]] = []         # (id in the file, data)
     updates: list[tuple[int, dict, dict]] = []   # (id, data, changed-summary)
     problems: list[dict] = []
-    matched_ids: set[int] = set()
+    ids = {} if ids is None else ids
     unchanged = 0
 
-    for raw in rows:
-        if not isinstance(raw, dict) or not str(raw.get("name", "")).strip():
+    # Ids first: an entry the file names by id is not up for grabs by name.
+    by_id = {i: raw["id"] for i, raw in enumerate(rows)
+             if isinstance(raw, dict) and isinstance(raw.get("id"), int)
+             and raw["id"] in existing and _same_entry(raw, existing[raw["id"]])}
+    matched_ids: set[int] = set(by_id.values())
+
+    for i, raw in enumerate(rows):
+        if not isinstance(raw, dict) or not str(raw.get("name") or "").strip():
             problems.append({"name": str(raw)[:60], "why": "no name"})
             continue
         name = str(raw["name"]).strip()
         target = None
-        rid = raw.get("id")
-        if isinstance(rid, int) and rid in existing:
-            target = existing[rid]
+        if i in by_id:
+            target = existing[by_id[i]]
         else:
-            cands = by_name.get(name.lower(), [])
+            cands = [e for e in by_name.get(name.lower(), []) if e["id"] not in matched_ids]
             if len(cands) == 1:
                 target = cands[0]
             elif len(cands) > 1:
+                matched_ids.update(e["id"] for e in cands)
                 problems.append({"name": name,
                                  "why": f"{len(cands)} existing entries share this "
                                         "name - rename them first"})
                 continue
+        if target:
+            matched_ids.add(target["id"])
+            if isinstance(raw.get("id"), int):
+                ids[raw["id"]] = target["id"]
         try:
             data = _norm(raw)
         except ValueError as exc:
             problems.append({"name": name, "why": str(exc)})
             continue
         if target:
-            matched_ids.add(target["id"])
             changed = {k: [_stored(target, k), v] for k, v in data.items()
                        if _stored(target, k) != v}
             if changed:
@@ -1282,7 +1347,7 @@ def import_entries(rows: list, mode: str = "merge", dry_run: bool = True,
             else:
                 unchanged += 1
         else:
-            creates.append(data)
+            creates.append((raw.get("id"), data))
 
     deletes = ([existing[i] for i in sorted(set(existing) - matched_ids)]
                if mode == "replace" else [])
@@ -1290,7 +1355,7 @@ def import_entries(rows: list, mode: str = "merge", dry_run: bool = True,
     plan = {
         "mode": mode,
         "dry_run": dry_run,
-        "create": [c["name"] for c in creates][:200],
+        "create": [c["name"] for _, c in creates][:200],
         "update": [u[2] for u in updates][:200],
         "delete": [{"id": d["id"], "name": d["name"]} for d in deletes][:200],
         "counts": {"create": len(creates), "update": len(updates),
@@ -1301,8 +1366,10 @@ def import_entries(rows: list, mode: str = "merge", dry_run: bool = True,
     if dry_run:
         return plan
 
-    for d in creates:
-        create_entry(d, actor=actor)
+    for rid, d in creates:
+        new = create_entry(d, actor=actor)
+        if isinstance(rid, int):
+            ids[rid] = new["id"]
     for entry_id, data, _ in updates:
         update_entry(entry_id, data, actor=actor)
     for d in deletes:
@@ -1361,14 +1428,25 @@ def count() -> int:
 
 
 def seed_if_empty(path: str) -> int:
-    """Load app/seed.json on first boot (empty database only)."""
-    import json as _json
+    """Load a JSON export - or a bare list of entries - on first boot (empty
+    database only). All of it, or none: a half-loaded file would never be
+    loaded again, because the database is no longer empty."""
     if count() > 0 or not os.path.exists(path):
         return 0
     with open(path, encoding="utf-8") as fh:
-        rows = _json.load(fh)
-    for r in rows:
-        create_entry(r, actor="seed")
+        doc = json.load(fh)
+    rows = doc.get("entries") if isinstance(doc, dict) else doc
+    if not isinstance(rows, list):
+        raise ValueError(f"{path} holds neither a NetMap export nor a list of entries")
+    ids: dict = {}
+    with transaction():
+        for r in rows:
+            new = create_entry(r, actor="seed")
+            if isinstance(r.get("id"), int):
+                ids[r["id"]] = new["id"]
+        if isinstance(doc, dict):
+            import_relations(doc.get("edges") or [], doc.get("host_map") or {},
+                             actor="seed", ids=ids)
     return len(rows)
 
 

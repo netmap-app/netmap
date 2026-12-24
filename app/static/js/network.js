@@ -205,6 +205,7 @@ function wireWatch(box) {
       set("f_notes", [`First seen ${(w.first_seen || "").slice(0, 10)}`,
                       w.vendor, w.note].filter(Boolean).join("; ") + ".");
       $("#f_verified").checked = false;
+      EDIT_BASE = formBody();       // filled in for you is not typed by you
       $("#f_name").focus();
     };
   });

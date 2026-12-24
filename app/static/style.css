@@ -698,7 +698,8 @@ button.tcar:hover::before{border-left-color:var(--accent)}
        display:flex;gap:6px;flex-wrap:wrap;align-items:center}
 .loose .lh{font-size:11px;text-transform:uppercase;letter-spacing:.07em;color:var(--faint)}
 .lchip{background:var(--panel2);border:1px solid var(--line);border-radius:6px;
-       padding:2px 8px;font-size:12px;cursor:pointer;white-space:nowrap}
+       padding:2px 8px;font-size:12px;cursor:pointer;white-space:nowrap;
+       max-width:100%;overflow:hidden;text-overflow:ellipsis}
 .lchip:hover{border-color:var(--accent)}
 .ptable{display:flex;flex-direction:column}
 .prow{display:flex;align-items:center;gap:12px;padding:7px 0;border-bottom:1px solid var(--hair)}

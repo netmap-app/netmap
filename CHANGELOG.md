@@ -4,6 +4,20 @@ Notable changes to NetMap, newest first. One line per change, no commentary -
 each bullet stays on a single line, since `/api/changelog` parses this
 file with a simple line-based reader (see `app/main.py`).
 
+## 2.9.2 - 2026-12-24
+
+- Fixed: deleting an entry while a scan was running could leave the database locked, so that every later change failed until a restart. A failed write now always undoes itself.
+- Fixed: a backup restored into a new NetMap could link entries to the wrong ones, because entry numbers differ between databases. Links and host names now follow the entry they belong to.
+- Fixed: importing a file from another NetMap could overwrite an unrelated entry that had the same number.
+- Fixed: an import in replace mode could delete an entry the file does contain, when its row had a problem.
+- Fixed: a JSON export in `NETMAP_SEED_FILE` stopped NetMap from starting. It now loads entries, links and host names, all or nothing.
+- Fixed: a value of the wrong type sent to the API is refused with an explanation instead of an internal error, and a name can no longer be blanked.
+- Fixed: a double click on Save added an entry twice.
+- Fixed: saving the entry form overwrote changes made elsewhere since the page was loaded. Only the fields you changed are saved.
+- The entry form asks before Esc or a click beside it discards what you typed, and keeps a kind that is not in its list.
+- Fixed: while typing a search, a slow earlier answer could replace the newer one; the same for two cards opened quickly.
+- Fixed: a long entry name made the Network page scroll sideways on a phone.
+
 ## 2.9.1 - 2026-12-24
 
 - The Open ports scan sweeps several machines side by side instead of one after another, so machines that are off or drop packets no longer add up to minutes. "Max ports per host" still limits what each machine sees; "Concurrent workers" is now the total across all machines, 96 by default (8 machines at 12 ports each).

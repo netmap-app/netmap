@@ -203,7 +203,12 @@ async function showCard(id, push = true) {
       api(`/api/entries/${id}/explain`).catch(() => null),
     ]);
   }
-  catch { $("#cardBody").innerHTML = SHEETX + `<div class="empty-hint">Could not load.</div>`; return; }
+  catch {
+    if (cardId !== +id) return;
+    $("#cardBody").innerHTML = SHEETX + `<div class="empty-hint">Could not load.</div>`; return;
+  }
+  // Closed, or another card opened, while this one was loading.
+  if (cardId !== +id) return;
 
   const e = c.entry;
   const link = linkFor(e);

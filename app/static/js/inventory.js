@@ -271,8 +271,12 @@ function signature(rows, cf) {
       .map(h => `${h.source}.${h.ok}.${h.last_ok}.${h.error}`).join(",");
 }
 let lastSig = "";
+// Typing starts a load per pause, and answers can arrive out of order: only
+// the newest one may draw, or the list shows an earlier search.
+let LOAD_SEQ = 0;
 
 async function load(opts = {}) {
+  const seq = ++LOAD_SEQ;
   // Before the first paint, not after: a row that renders without its mark
   // and grows one a moment later is a visible flinch on every cold load.
   if (!Object.keys(ICONS).length)
@@ -295,20 +299,20 @@ async function load(opts = {}) {
     // sources say" needs on any page, not only on Network.
     api("/api/discovery/summary").then(x => { SRC_HEALTH = x; }).catch(() => {}),
   ]);
+  if (seq !== LOAD_SEQ) return;
   FINDINGS = fnd;
   LAST_REFRESH = Date.now();
   pageFreshness();
   const sig = signature(rows, cf);
   if (opts.quiet && sig === lastSig) return;      // nothing moved; leave the DOM alone
-  lastSig = sig;
-
-  ENTRIES = rows; META = meta; CONFLICTS = cf;
-  badge("network", FINDINGS.total);
-  // the overview always describes the whole inventory, never the current filter
   const filtered = filter.q || filter.category || filter.tag || filter.kind
     || filter.criticality || filter.zone || filter.ip;
-  // Before renderList: the category order is ranked over the whole inventory.
-  ALL = filtered ? await api("/api/entries") : rows;
+  // the overview always describes the whole inventory, never the current filter
+  const all = filtered ? await api("/api/entries") : rows;
+  if (seq !== LOAD_SEQ) return;
+  ENTRIES = rows; META = meta; CONFLICTS = cf; ALL = all;
+  lastSig = sig;
+  badge("network", FINDINGS.total);
   renderList();
   // Filtered, the count has to say what it is showing AND out of what - a bare
   // "12 entries" on a filtered table looks like the inventory shrank.

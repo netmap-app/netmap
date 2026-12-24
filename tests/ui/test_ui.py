@@ -1712,3 +1712,91 @@ def test_reports_list_by_date_and_open_sandboxed(page, server):
 def test_reports_empty_state(page):
     page.click('#railnav [data-view="reports"]')
     expect(page.locator("#reports .empty-hint")).to_contain_text("No reports yet")
+
+
+# ---- the entry form keeps what people type (December 2026 audit) --------------------------------
+def _entry(server, entry_id):
+    return next(e for e in server.api("GET", "/api/entries") if e["id"] == entry_id)
+
+
+def _reload(page):
+    page.reload()
+    page.wait_for_selector("#overview .verdict")
+
+
+def test_a_double_click_on_save_adds_one_entry(page, server):
+    page.click("#addBtn")
+    page.fill("#f_name", "Printer")
+    page.evaluate("document.querySelector('#saveBtn').click(); document.querySelector('#saveBtn').click()")
+    expect(page.locator("#editModal")).to_be_hidden()
+    page.wait_for_timeout(300)
+    assert [e["name"] for e in server.api("GET", "/api/entries")].count("Printer") == 1
+
+
+def test_saving_the_form_leaves_other_peoples_changes_alone(page, server):
+    e = server.api("POST", "/api/entries", {"name": "NAS", "kind": "appliance"})
+    _reload(page)
+    page.evaluate(f"openEdit(entryById({e['id']}))")
+    expect(page.locator("#f_kind")).to_have_value("appliance")   # not in the list, kept
+    server.api("PATCH", f"/api/entries/{e['id']}", {"notes": "written meanwhile"})
+    page.fill("#f_zone", "LAN")
+    page.click("#saveBtn")
+    expect(page.locator("#editModal")).to_be_hidden()
+    after = _entry(server, e["id"])
+    assert (after["zone"], after["notes"], after["kind"]) == ("LAN", "written meanwhile", "appliance")
+
+
+def test_escape_asks_before_it_drops_what_was_typed(page):
+    page.set_viewport_size({"width": 375, "height": 812})
+    page.click("#addBtn")
+    page.keyboard.press("Escape")                       # nothing typed: just closes
+    expect(page.locator("#editModal")).to_be_hidden()
+    page.click("#addBtn")
+    page.fill("#f_notes", "a long note")
+    page.keyboard.press("Escape")
+    expect(page.locator("#confirmModal")).to_be_visible()
+    assert page.evaluate("document.documentElement.scrollWidth") <= 375
+    page.keyboard.press("Escape")                       # no: back to the form
+    expect(page.locator("#confirmModal")).to_be_hidden()
+    expect(page.locator("#f_notes")).to_have_value("a long note")
+    page.locator("#editModal").click(position={"x": 3, "y": 3})
+    page.click("#confirmOk")
+    expect(page.locator("#editModal")).to_be_hidden()
+
+
+def test_a_slow_earlier_search_does_not_replace_a_newer_one(page, server):
+    for n in ("Alpha one", "Alpha two", "Beta"):
+        server.api("POST", "/api/entries", {"name": n})
+    _reload(page)
+    page.evaluate("""() => { const real = window.fetch; window.fetch = (u, ...a) =>
+        String(u).endsWith("q=Alpha") ? new Promise(r => setTimeout(() => r(real(u, ...a)), 900))
+                                      : real(u, ...a); }""")
+    page.fill("#search", "Alpha")
+    page.wait_for_timeout(300)
+    page.fill("#search", "Beta")
+    page.wait_for_timeout(1500)
+    expect(page.locator("#count")).to_contain_text("1 of 3")
+    expect(page.locator("#listbody tr[data-id]")).to_have_count(1)
+
+
+def test_a_slow_card_does_not_replace_the_one_open_now(page, server):
+    a, b = (server.api("POST", "/api/entries", {"name": n})["id"] for n in ("Slow", "Quick"))
+    _reload(page)
+    page.evaluate(f"""() => {{ const real = window.fetch; window.fetch = (u, ...x) =>
+        String(u).includes("/entries/{a}/context") ? new Promise(r => setTimeout(() => r(real(u, ...x)), 700))
+                                                   : real(u, ...x); }}""")
+    page.evaluate(f"showCard({a}); showCard({b})")
+    page.wait_for_timeout(1200)
+    expect(page.locator("#cardBody")).to_contain_text("Quick")
+    expect(page.locator("#cardBody")).not_to_contain_text("Slow")
+
+
+def test_a_long_name_does_not_widen_the_network_page_on_a_phone(page, server):
+    for ports in ("8006", "8006, 22"):
+        server.api("POST", "/api/entries", {"name": "Hypervisor with a rather long descriptive name",
+                                            "ip": "10.0.0.10", "ports": ports})
+    page.set_viewport_size({"width": 375, "height": 812})
+    _reload(page)
+    page.evaluate("view = 'network'; applyView()")
+    expect(page.locator("#network .prow .lchip").first).to_be_visible()
+    assert page.evaluate("document.documentElement.scrollWidth") <= 375

@@ -181,6 +181,7 @@ function wireStrip(box, nets) {
         set("f_name", x.label || "");
         set("f_mac", x.mac || "");
         set("f_notes", x.detail ? `Seen on the network: ${x.detail}.` : "");
+        EDIT_BASE = formBody();     // filled in for you is not typed by you
         $("#f_name").focus();
       };
     });
