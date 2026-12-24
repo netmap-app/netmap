@@ -158,6 +158,15 @@ def test_the_tls_port_with_a_client_certificate(app_, tmp_path, monkeypatch):
     assert os.listdir(scratch) == []                   # the key did not stay on disk
 
 
+def test_a_hang_up_without_a_client_certificate_says_what_is_missing(app_):
+    """The daemon's refusal can arrive as a reset instead of a TLS alert."""
+    _, docker = app_
+    reset = ConnectionResetError(104, "Connection reset by peer")
+    assert "client certificate" in docker._why({"url": "https://10.0.0.5:2376"}, reset)
+    assert "cannot reach" in docker._why({"url": "https://10.0.0.5:2376", "client_cert": "x"}, reset)
+    assert "cannot reach" in docker._why({"url": "http://10.0.0.5:2375"}, reset)
+
+
 def test_the_key_is_a_secret_and_the_address_binds_it(make_app):
     _, c = make_app(NETMAP_API_TOKEN="t")
     h = {"authorization": "Bearer t"}

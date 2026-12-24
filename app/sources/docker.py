@@ -191,6 +191,11 @@ def _why(cfg: dict, exc: Exception) -> str:
     if isinstance(exc, ssl.SSLError):
         return (f"TLS with {where} failed ({exc.reason or exc}) - a daemon started with "
                 "--tlsverify needs a client certificate and key")
+    if (isinstance(exc, (ConnectionResetError, BrokenPipeError))
+            and where.startswith("https://") and not cfg.get("client_cert")):
+        # The same refusal, when the daemon's hang-up overtakes its TLS alert.
+        return (f"{where} closed the connection - a daemon started with --tlsverify "
+                "needs a client certificate and key")
     if isinstance(exc, ValueError):
         return str(exc)
     if where.startswith("unix://") and isinstance(exc, FileNotFoundError):
