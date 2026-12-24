@@ -48,8 +48,10 @@ FIELDS = [
     # own, which sources.pin_defaults() folds into that one.
     {"key": "timeout", "label": "Per-port timeout (seconds)", "type": "number",
      "default": 0.4, "env": "NETMAP_PORTSCAN_TIMEOUT"},
+    # The total across all machines: as many are swept side by side as fit in it
+    # at `per_host` connections each - eight with the defaults.
     {"key": "workers", "label": "Concurrent workers", "type": "number", "integer": True,
-     "default": 64, "env": "NETMAP_PORTSCAN_WORKERS"},
+     "default": 96, "env": "NETMAP_PORTSCAN_WORKERS"},
     # Never more than this many simultaneous connections to one machine.
     {"key": "per_host", "label": "Max ports per host", "type": "number", "integer": True,
      "default": 12, "env": "NETMAP_PORTSCAN_PER_HOST"},
@@ -167,16 +169,26 @@ def _probe(ip: str, port: int, timeout: float) -> str:
 def _sweep(cfg: dict, ip: str, ports: list[int]) -> dict[int, str]:
     """Every port of one host, at most PER_HOST connections at a time.
 
-    The cap is the point. Sweeping addresses one at a time means the whole
-    pool lands on a single machine, and the machines that most need scanning
-    here are the ones least able to take it - a fifteen-year-old NAS has a
-    small connection table and answers sixty simultaneous SYNs by dropping
+    The cap is the point. Without it the whole pool could land on a single
+    machine, and the machines that most need scanning here are the ones least
+    able to take it - a fifteen-year-old NAS has a small connection table and answers sixty simultaneous SYNs by dropping
     most of them, which the previous version would have read as sixty closed
     ports.
     """
     width = max(1, min(cfg["workers"], cfg["per_host"], len(ports)))
     with ThreadPoolExecutor(max_workers=width) as pool:
         return dict(zip(ports, pool.map(lambda p: _probe(ip, p, cfg["timeout"]), ports)))
+
+
+def _sweep_all(cfg: dict, wanted: dict[str, list[int]]) -> dict[str, dict[int, str]]:
+    """Every address, several side by side. A machine that is off, or drops
+    what it does not serve, costs a full timeout per port; one after another
+    those add up to minutes. `per_host` still bounds what any one machine
+    sees, and `workers` the total."""
+    per_host = max(1, min(cfg["workers"], cfg["per_host"]))
+    hosts = max(1, min(cfg["workers"] // per_host, len(wanted)))
+    with ThreadPoolExecutor(max_workers=hosts) as pool:
+        return dict(zip(wanted, pool.map(lambda ip: _sweep(cfg, ip, wanted[ip]), wanted)))
 
 
 def _ref(e: dict) -> dict:
@@ -236,6 +248,9 @@ def scan(cfg: dict) -> dict:
     extra = _ports(cfg.get("extra_ports", ""))
     budget = FINGERPRINT_MAX if cfg.get("fingerprint", True) else 0
     identified = 0
+    # address -> (declared, claimed, never probed)
+    about: dict[str, tuple[set[int], set[int], set[int]]] = {}
+    wanted: dict[str, list[int]] = {}
     for ip, here in sorted(at.items()):
         # Two different questions, two different sets. A port-forward rule
         # records "6666 (WAN 6881)" - the second number is the port the world
@@ -250,8 +265,12 @@ def scan(cfg: dict) -> dict:
             if e.get("kind") != "rule":
                 claimed |= p
         hands_off = untouchable(cfg, ip)
-        wanted = sorted((set(COMMON) | declared | extra) - hands_off)
-        state = _sweep(cfg, ip, wanted)
+        about[ip] = declared, claimed, hands_off
+        wanted[ip] = sorted((set(COMMON) | declared | extra) - hands_off)
+
+    for ip, state in _sweep_all(cfg, wanted).items():
+        here = at[ip]
+        declared, claimed, hands_off = about[ip]
         found = {p for p, st in state.items() if st == "open"}
         refused = {p for p, st in state.items() if st == "closed"}
         scanned += 1
