@@ -27,7 +27,7 @@ _RELOAD = [
     "app.sources.fields", "app.sources.portscan", "app.sources.npm",
     "app.sources.pihole", "app.sources.unifi", "app.sources.opnsense",
     "app.sources.cloudflare", "app.sources",
-    "app.web_security", "app.main",
+    "app.web_security", "app.reports", "app.main",
 ]
 
 BASE_ENV = {

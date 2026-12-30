@@ -159,6 +159,23 @@ def test_page_security_headers(make_app):
     assert r.headers["x-content-type-options"] == "nosniff"
 
 
+def test_only_named_sites_may_frame_the_page(make_app):
+    _, c = make_app(NETMAP_AUTH="off")
+    assert "frame-ancestors 'none'" in c.get("/").headers["content-security-policy"]
+    _, c = make_app(NETMAP_AUTH="off", NETMAP_FRAME_ANCESTORS=
+                    "https://Agent.example.org/, https://*.example.org, *, https://a.b; script-src *, https://x.y/z")
+    for path in ("/", "/login"):
+        r = c.get(path)
+        csp = r.headers["content-security-policy"]
+        assert csp.endswith("frame-ancestors 'self' https://agent.example.org")
+        assert csp.count("script-src") == 1 and "x-frame-options" not in r.headers
+    make_app(NETMAP_FRAME_ANCESTORS="https://agent.example.org, *")
+    from app import web_security
+    lines = "\n".join(web_security.startup_lines())
+    assert "may be shown inside: https://agent.example.org\n" in lines
+    assert "WARNING: NETMAP_FRAME_ANCESTORS ignored" in lines and lines.count("*") == 1
+
+
 def test_icons_are_sandboxed(make_app):
     _, c = make_app(NETMAP_AUTH="off")
     from app import icons

@@ -37,7 +37,7 @@ def _free_port() -> int:
 
 
 class Server:
-    def __init__(self, tmp):
+    def __init__(self, tmp, **extra):
         self.port = _free_port()
         self.url = f"http://127.0.0.1:{self.port}"
         self.db = str(tmp / "netmap.db")
@@ -45,6 +45,7 @@ class Server:
         env.update(NETMAP_DB=self.db, NETMAP_AUTH="off",
                    NETMAP_ALLOWED_HOSTS="127.0.0.1",
                    NETMAP_CHECK_INTERVAL="3600", NETMAP_DISCOVERY_INTERVAL="86400")
+        env.update(extra)
         self.log = open(tmp / "server.log", "w")
         self.proc = subprocess.Popen(
             [sys.executable, "-m", "uvicorn", "app.main:application",
@@ -91,6 +92,19 @@ def server(tmp_path):
     s = Server(tmp_path)
     yield s
     s.stop()
+
+
+@pytest.fixture
+def make_server(tmp_path):
+    """A server with settings of its own: make_server(NETMAP_AUTH="", ...)."""
+    made = []
+
+    def make(**env):
+        made.append(Server(tmp_path, **env))
+        return made[-1]
+    yield make
+    for s in made:
+        s.stop()
 
 
 @pytest.fixture(scope="session")

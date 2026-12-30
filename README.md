@@ -538,6 +538,7 @@ otherwise every restart would log sixty false changes.
 | `NETMAP_MCP_PATH` | `/mcp` | MCP endpoint path (see section 10) |
 | `NETMAP_MCP_TOKEN` | *(empty)* | bearer token required on that path; empty means the MCP endpoint is off |
 | `NETMAP_ALLOWED_HOSTS` | *(empty)* | every name or address NetMap is opened by (localhost is implicit) - web UI, API and MCP |
+| `NETMAP_FRAME_ANCESTORS` | *(empty)* | sites that may show NetMap in an iframe, e.g. `https://dashboard.example.org` - comma separated, exact origins. Empty means none. The login works there only when both names share a domain |
 | `NETMAP_CF_ACCESS_TEAM` | *(empty)* | Cloudflare Access team name; with the AUD, enables JWT login |
 | `NETMAP_CF_ACCESS_AUD` | *(empty)* | the Access application's AUD tag |
 | `NETMAP_API_TOKEN` | *(empty)* | bearer token with full API access, for scripts |

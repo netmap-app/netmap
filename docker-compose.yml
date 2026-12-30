@@ -70,6 +70,9 @@ services:
       # database copy of the key is deleted). Keep a copy somewhere safe.
       #   python3 -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"
       - NETMAP_SECRET_KEY=
+      # Sites that may show NetMap in an iframe of their own (a dashboard):
+      # https://name, comma separated. Empty, the default: none.
+      - NETMAP_FRAME_ANCESTORS=
       # NETMAP_AUTH=off disables all of the above - local development only.
       # ==== Sources ====================================================
       # Docker, OPNsense, Pi-hole, AdGuard Home, a DHCP lease file, router ARP

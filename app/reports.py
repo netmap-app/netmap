@@ -13,7 +13,7 @@ import os
 import re
 from datetime import date, timedelta
 
-from . import db
+from . import db, web_security
 
 # The table is in db.SCHEMA (reports), so db.init() creates it.
 
@@ -23,9 +23,9 @@ DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 
 
 # Inline styles and data: images only. Nothing runs, nothing is fetched, and
-# only this origin may frame it.
+# only this origin (and a site NetMap itself may be shown in) may frame it.
 VIEW_CSP = ("sandbox; default-src 'none'; style-src 'unsafe-inline'; "
-            "img-src data:; font-src data:; frame-ancestors 'self'")
+            "img-src data:; font-src data:; " + web_security.framed_by("'self'"))
 
 
 def keep_days() -> int:

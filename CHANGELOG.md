@@ -4,6 +4,10 @@ Notable changes to NetMap, newest first. One line per change, no commentary -
 each bullet stays on a single line, since `/api/changelog` parses this
 file with a simple line-based reader (see `app/main.py`).
 
+## 2.10.0 - 2026-12-31
+
+- New setting `NETMAP_FRAME_ANCESTORS`: the sites that may show NetMap inside a page of their own, such as a dashboard. Empty, the default, still means none.
+
 ## 2.9.4 - 2026-12-24
 
 - Fixed: the Overview and an entry's explanation said "all behind Access" when the Cloudflare token could not read Access, or when Access protects only some paths of a hostname. Both now say what is known.

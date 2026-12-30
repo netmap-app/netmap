@@ -28,7 +28,7 @@ from .sources import dynamic
 HERE = os.path.dirname(os.path.abspath(__file__))
 STATIC = os.path.join(HERE, "static")
 CHANGELOG_PATH = os.path.join(os.path.dirname(HERE), "CHANGELOG.md")
-VERSION = "2.9.4"
+VERSION = "2.10.0"
 STARTED = time.time()
 notify.VERSION = VERSION
 
@@ -1586,11 +1586,11 @@ def api_report_html(day: str):
     if html is None:
         raise HTTPException(404, "no report for that date")
     # Its own headers, so SecurityHeaders adds none of the page's: sandboxed,
-    # and framable by NetMap itself only.
-    return HTMLResponse(html, headers={
-        "Content-Security-Policy": reports.VIEW_CSP,
-        "X-Frame-Options": "SAMEORIGIN",
-        "Cache-Control": "no-store"})
+    # and framable by NetMap itself only (plus NETMAP_FRAME_ANCESTORS).
+    headers = {"Content-Security-Policy": reports.VIEW_CSP, "Cache-Control": "no-store"}
+    if not web_security.FRAMERS:
+        headers["X-Frame-Options"] = "SAMEORIGIN"
+    return HTMLResponse(html, headers=headers)
 
 
 @app.get("/api/export.csv")

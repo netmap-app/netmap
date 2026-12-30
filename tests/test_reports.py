@@ -27,6 +27,17 @@ def test_upload_list_and_view(make_app):
     assert "frame-ancestors 'self'" in csp and v.headers["x-frame-options"] == "SAMEORIGIN"
 
 
+def test_a_named_framing_site_can_also_show_reports(make_app):
+    _, c = make_app(NETMAP_API_TOKEN="full-token",
+                    NETMAP_FRAME_ANCESTORS="https://agent.example.org")
+    today = date.today().isoformat()
+    c.post("/api/reports", json=_report(today), headers=TOKEN)
+    v = c.get(f"/api/reports/{today}/html", headers=TOKEN)
+    csp = v.headers["content-security-policy"]
+    assert csp.startswith("sandbox;") and csp.endswith("frame-ancestors 'self' https://agent.example.org")
+    assert "x-frame-options" not in v.headers
+
+
 def test_same_date_replaces_and_list_is_newest_first(make_app):
     _, c = make_app(NETMAP_API_TOKEN="full-token")
     d1, d2 = (date.today() - timedelta(days=1)).isoformat(), date.today().isoformat()

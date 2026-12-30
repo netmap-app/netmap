@@ -33,6 +33,7 @@ foreign Origin - the bearer token is exempt, since no browser sends it on
 its own.
 """
 import os
+import re
 import secrets
 from urllib.parse import urlsplit
 
@@ -88,6 +89,11 @@ def startup_lines() -> list[str]:
     ways = (["Cloudflare Access JWT"] if CF_CONFIGURED else []) + \
            (["API token"] if API_TOKEN else []) + ["password login (/login)"]
     out = [f"[netmap] web UI and REST API require: {' or '.join(ways)}"]
+    if FRAMERS:
+        out.append(f"[netmap] may be shown inside: {', '.join(FRAMERS)}")
+    if BAD_FRAMERS:
+        out.append("[netmap] WARNING: NETMAP_FRAME_ANCESTORS ignored (need "
+                   f"https://name, no path or wildcard): {', '.join(BAD_FRAMERS)}")
     if not CF_CONFIGURED:
         out.append("[netmap] Cloudflare Access login is off - set "
                    "NETMAP_CF_ACCESS_TEAM and NETMAP_CF_ACCESS_AUD")
@@ -220,13 +226,28 @@ async def _redirect(send, to: str):
 
 
 # ---- response headers ---------------------------------------------------------
+# Sites that may show NetMap inside a page of their own (an <iframe>), such as
+# a dashboard: exact origins, no wildcard. Empty means nobody may, which is
+# what stops another site from laying an invisible NetMap under a button.
+_ORIGIN = re.compile(r"https?://(?:[a-z0-9-]+\.)*[a-z0-9-]+(?::\d{1,5})?")
+_framers = [o.strip().rstrip("/").lower()
+            for o in os.environ.get("NETMAP_FRAME_ANCESTORS", "").split(",") if o.strip()]
+FRAMERS = [o for o in _framers if _ORIGIN.fullmatch(o)]
+BAD_FRAMERS = [o for o in _framers if o not in FRAMERS]
+
+
+def framed_by(own: str) -> str:
+    """The frame-ancestors directive: `own` is what applies without the setting."""
+    return "frame-ancestors " + (" ".join(["'self'", *FRAMERS]) if FRAMERS else own)
+
+
 # One origin serves everything the page needs; nothing is loaded from anywhere
 # else, so nothing else is allowed. Inline style attributes remain (the
 # templates position a few things with style="…"); inline script does not.
 PAGE_CSP = ("default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; "
             "img-src 'self' data:; connect-src 'self'; font-src 'self'; "
             "manifest-src 'self'; object-src 'none'; base-uri 'none'; "
-            "form-action 'self'; frame-ancestors 'none'")
+            "form-action 'self'; " + framed_by("'none'"))
 
 # For the service marks: SVGs fetched from a CDN and served from this origin.
 # An <img> never runs script, but opening the URL directly makes it a document -
@@ -236,9 +257,12 @@ ICON_CSP = "default-src 'none'; style-src 'unsafe-inline'; sandbox"
 _BASE = [
     (b"x-content-type-options", b"nosniff"),
     (b"referrer-policy", b"same-origin"),
-    (b"x-frame-options", b"DENY"),
     (b"content-security-policy", PAGE_CSP.encode()),
 ]
+# X-Frame-Options cannot name another site, so with one allowed the policy
+# above decides alone.
+if not FRAMERS:
+    _BASE.append((b"x-frame-options", b"DENY"))
 
 
 class SecurityHeaders:
